@@ -50,9 +50,12 @@ export function About() {
         {agents.map((id) => {
           const p = providers[id];
           const plan = planLabel(signedInAccount(p)?.auth);
+          const u = agentUpdates?.[id];
           return (
             <Row
               key={id}
+              // Why an update failed, under the agent's name: the row itself keeps one line.
+              help={p?.installed && u?.status === 'error' ? u.error : undefined}
               label={
                 <span className="prov-label">
                   <ProviderMark provider={id} size={15} />
@@ -154,7 +157,7 @@ function AgentState({ u, provider }: { u: AgentUpdate | undefined; provider: Pro
     case 'error':
       return (
         <>
-          <span className="about-agent-state about-upd-error">Could not update: {lower(u.error ?? 'npm did not finish.')}</span>
+          <span className="about-agent-state about-upd-error">Could not update</span>
           {now}
         </>
       );
@@ -162,9 +165,6 @@ function AgentState({ u, provider }: { u: AgentUpdate | undefined; provider: Pro
       return <span className="about-agent-state">Up to date</span>;
   }
 }
-
-/** A reason after "Could not update:" reads on in the sentence ("Codex is running…" keeps its name). */
-const lower = (s: string) => (/^(Codex|Claude|OpenCode|npm)/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
 /** Updates of the desktop app: where it stands, and the one thing to do next. Hidden where Sable cannot update itself. */
 function Updates() {
