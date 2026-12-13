@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asciiLayout, Field, fieldLayout, halftoneLayout, IMAGE_DOT_FLOOR, IMAGE_LEVELS, makeRenderer, type Look } from '../src/art/field';
+import { GROUND_IMAGE_DITHER, GROUND_IMAGE_TONE } from '../src/art/ground';
 
 /**
  * Two of the owner's reports of 7 Dec, as behaviour.
@@ -99,7 +100,7 @@ describe('a picture in the Dither style is dithered', () => {
    */
   /** What the last `draw` did to the canvas the page shows: its size, and how the cells were drawn onto it. */
   let shown: { width: number; height: number; blits: { smooth: boolean; args: number[] }[] } = { width: 0, height: 0, blits: [] };
-  const draw = (chat: boolean, W = 1440, H = 900, dpr = 1, cell = 6, image = true) => {
+  const draw = (chat: boolean, W = 1440, H = 900, dpr = 1, cell = 6, image = true, extra: Partial<Look> = {}) => {
     frame = null;
     const blits: { smooth: boolean; args: number[] }[] = [];
     const ctx = {
@@ -124,6 +125,7 @@ describe('a picture in the Dither style is dithered', () => {
       spot: null,
       imageColour: true,
       ...(chat ? { even: true } : null),
+      ...extra,
     };
     const field = new Field(look);
     if (image) field.setImage({ width: 1600, height: 900 } as unknown as CanvasImageSource & { width: number; height: number });
@@ -199,6 +201,35 @@ describe('a picture in the Dither style is dithered', () => {
     }
     return out;
   };
+
+  it('a chat’s Dither keeps a share of each step: the same cells and the same light, neighbours closer (C3 round 2)', () => {
+    // r01's critic: at the whole step the dots ran through the reading column and small text shimmered against them.
+    const chat = { imageDither: GROUND_IMAGE_DITHER, imageTone: GROUND_IMAGE_TONE };
+    const light = (f: { data: Uint8ClampedArray; width: number; height: number }) => {
+      let s = 0;
+      let n = 0;
+      for (let y = Math.floor(f.height * 0.3); y < f.height * 0.7; y++)
+        for (let x = Math.floor(f.width * 0.3); x < f.width * 0.7; x++, n++) s += sum(f.data, (y * f.width + x) * 4);
+      return s / n;
+    };
+    for (const g of [150, 60]) {
+      grey = g;
+      try {
+        const whole = draw(true);
+        const wholeT = texture(whole, 0.3, 0.7);
+        const wholeL = light(whole);
+        const calm = draw(true, 1440, 900, 1, 6, true, chat);
+        const calmT = texture(calm, 0.3, 0.7);
+        // Still the Dither style's cells: neighbours differ, by a fraction of the whole step.
+        expect(calmT.step, `grey ${g}`).toBeGreaterThan(0);
+        expect(calmT.step, `grey ${g}`).toBeLessThan(wholeT.step * (GROUND_IMAGE_DITHER + 0.2));
+        // The same light: the share of the step is taken toward the tone, which holds the cell's own light.
+        expect(Math.abs(light(calm) - wholeL) / wholeL, `grey ${g}`).toBeLessThan(0.03);
+      } finally {
+        grey = 150;
+      }
+    }
+  });
 
   it('in a chat the grain is one across the stage: no seam where a column stood', () => {
     for (const [W, H] of [[1280, 800], [1440, 900], [1503, 877], [1920, 1080]]) {

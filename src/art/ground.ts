@@ -81,6 +81,13 @@ export function groundColumn(column: number, narrow: boolean): readonly [number,
  */
 export const GROUND_IMAGE_LIFT = 2;
 export const GROUND_IMAGE_TONE = 255;
+/**
+ * The share of the dither's step each cell of a chat's picture keeps over its fine tone (`Look.imageDither`), over
+ * the whole stage alike: the Dither style's cells, at a contrast that stays under the words. At the full step the
+ * cells behind a line of text stood a whole dither step apart (r01, a critic: list numbers, a blockquote's rule and
+ * inline code shimmered against the dots).
+ */
+export const GROUND_IMAGE_DITHER = 0.4;
 
 /**
  * The stage width under which the ground has no room beside the column. A narrower column (a tablet's)

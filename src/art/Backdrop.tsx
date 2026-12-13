@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_HALFTONE, GROUND_IMAGE_LEVEL, GROUND_IMAGE_LIFT, GROUND_IMAGE_TONE, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_DITHER, GROUND_IMAGE_HALFTONE, GROUND_IMAGE_LEVEL, GROUND_IMAGE_LIFT, GROUND_IMAGE_TONE, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
@@ -264,7 +264,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
         column={col}
-        {...(tonal ? { imageTone: GROUND_IMAGE_TONE, ...(cfg.colour !== 'image' ? { imageLift: GROUND_IMAGE_LIFT } : null) } : null)}
+        {...(tonal ? { imageTone: GROUND_IMAGE_TONE, imageDither: GROUND_IMAGE_DITHER, ...(cfg.colour !== 'image' ? { imageLift: GROUND_IMAGE_LIFT } : null) } : null)}
         hue2={fieldHue2(palette, wantsImage, waiting)}
         // A low light where a short conversation leaves the column empty (a pattern's: a picture has no column).
         bloom={wantsImage ? null : bloom}

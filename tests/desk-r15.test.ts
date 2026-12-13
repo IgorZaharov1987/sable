@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BAND_REACH, WAIT_REACH, WAIT_STEPS } from '../src/art/field';
-import { GROUND_IMAGE_LIFT, GROUND_IMAGE_TONE } from '../src/art/ground';
+import { GROUND_IMAGE_DITHER, GROUND_IMAGE_LIFT, GROUND_IMAGE_TONE } from '../src/art/ground';
 
 /**
  * Desk round 15 (`cook/briefs/desk-r15.md`, the r24 critic): the owner's picture in a chat, the waiting band, "Show
@@ -17,8 +17,13 @@ describe('the owner’s picture in a chat (Dither style)', () => {
     expect(ground).not.toContain('PICTURE_WASH');
     expect(GROUND_IMAGE_LIFT).toBeGreaterThan(1);
     expect(GROUND_IMAGE_TONE).toBe(255);
+    // C3 round 2: each cell keeps a share of its step over the tone, over the whole stage alike. Measured behind the
+    // column (cook/harness/c3.mjs, the owner's picture at 1440): a line's spread 5.95 at the whole step, 4.22 at 0.4
+    // (Soft, the picture itself: 4.15); the grain between neighbours 2.93 and 1.31 (Soft 0.91). Still cells, never tone.
+    expect(GROUND_IMAGE_DITHER).toBeGreaterThan(0.25);
+    expect(GROUND_IMAGE_DITHER).toBeLessThan(0.6);
     const src = read('src/art/Backdrop.tsx');
-    expect(src).toContain("{...(tonal ? { imageTone: GROUND_IMAGE_TONE, ...(cfg.colour !== 'image' ? { imageLift: GROUND_IMAGE_LIFT } : null) } : null)}");
+    expect(src).toContain("{...(tonal ? { imageTone: GROUND_IMAGE_TONE, imageDither: GROUND_IMAGE_DITHER, ...(cfg.colour !== 'image' ? { imageLift: GROUND_IMAGE_LIFT } : null) } : null)}");
     // Home's field draws it as it always did.
     const home = src.slice(src.indexOf('const homePicture'));
     expect(home).not.toContain('imageLift');

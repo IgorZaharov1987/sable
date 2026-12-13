@@ -89,13 +89,16 @@ export interface Look {
    */
   even?: boolean;
   /**
-   * A chat's picture in the Dither style (the ground, never the Settings miniature or home): its colour keeps this
-   * many times the chroma the field's light leaves it (`IMAGE_LIFT`; at a chat's level a tinted ink painting was a
-   * grey khaki), never more than the picture's own; and its tone behind the reading column and in its darkest
-   * light is this many levels (`IMAGE_TONE`), so no regular dot screen stands behind text. Absent: as the miniature.
+   * A chat's picture in the Dither style (the ground and the Settings miniature, never home): its colour keeps this
+   * many times the chroma the field's light leaves it (`GROUND_IMAGE_LIFT`; at a chat's level a tinted ink painting
+   * was a grey khaki), never more than the picture's own; its tone in its darkest light is this many levels
+   * (`GROUND_IMAGE_TONE`); and each cell keeps this share of the dither's step over that tone (`imageDither`, 0..1,
+   * `GROUND_IMAGE_DITHER`), evenly over the whole stage, so the cells behind the text are a calm grain and not a
+   * screen of dots. Absent: as home.
    */
   imageLift?: number;
   imageTone?: number;
+  imageDither?: number;
   /**
    * Home's light reaches higher at a low strength (0..1): a second, taller falloff from the focus
    * given this share, so the upper stage holds a few quiet cells instead of flat black. The hollow
@@ -922,9 +925,10 @@ export class Field {
   private bandK = 0;
   /** Look.imageTop, or 0. */
   private imgTop = 0;
-  /** Look.imageLift (1: none) and Look.imageTone (the tone's levels), read by the dither's renderer. */
+  /** Look.imageLift (1: none), Look.imageTone (the tone's levels) and Look.imageDither (1: whole), read by the dither's renderer. */
   imgLift = 1;
   imgTone = GROUND_IMAGE_LEVELS;
+  imgDither = 1;
   /** Look.even: one even light edge to edge (a chat's picture). */
   private even = false;
   private hollowS = 1;
@@ -1170,6 +1174,7 @@ export class Field {
     this.imgTop = s.imageTop && s.imageTop > 0.5 && s.imageTop < 1 ? s.imageTop : 0;
     this.imgLift = s.imageLift && s.imageLift > 1 ? s.imageLift : 1;
     this.imgTone = s.imageTone && s.imageTone > GROUND_IMAGE_LEVELS ? Math.min(255, Math.round(s.imageTone)) : GROUND_IMAGE_LEVELS;
+    this.imgDither = s.imageDither != null && s.imageDither >= 0 && s.imageDither < 1 ? s.imageDither : 1;
     this.overlay = s.overlay && s.overlay > 0 ? Math.min(1, s.overlay) : 0;
     this.ogFrame = (this.ogFrame + 1) >>> 0 || 1;
     // A picture is sampled again for a new shape at most every IMAGE_RESAMPLE_MS: a window dragged wider
@@ -1253,7 +1258,7 @@ export class Field {
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
-    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.even ? 1 : 0, s.imageLift ?? 0, s.imageTone ?? 0, s.rise ?? 0, s.hue2 ?? 0, s.clear ?? 0, s.upper ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.even ? 1 : 0, s.imageLift ?? 0, s.imageTone ?? 0, s.imageDither ?? 1, s.rise ?? 0, s.hue2 ?? 0, s.clear ?? 0, s.upper ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
     this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;
@@ -2675,8 +2680,10 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       // A picture on a full stage (home, a chat: one even picture, no column): its dither fades into tone in its
       // darkest light (below).
       const pic = look.full && field.hasImage;
-      // A picture's tone steps per dither step (Look.imageTone over IMAGE_LEVELS).
+      // A picture's tone steps per dither step (Look.imageTone over IMAGE_LEVELS), and the share of its dither's step a
+      // cell keeps over that tone (Look.imageDither).
       const toneK = field.imgTone / IMAGE_LEVELS;
+      const dither = field.imgDither;
       if (byX) {
         if (tones.length < w) tones = new Float32Array(w);
         for (let x = 0; x < w; x++) tones[x] = field.levelsAt(((x + 0.5) / w) * aspect, levels);
@@ -2825,8 +2832,9 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             // A picture's dither gives way to its tone (GROUND_IMAGE_LEVELS) in its darkest light: each cell's step
             // eases from the dither's toward the tone's, so the cells fade into the tone evenly and the light stays the
             // light. Choosing cells for dither or tone by an ordered pattern biased it: on the same 8 x 8 grid as the
-            // threshold, the chosen cells round down more often, a dark band.
-            const share = s <= DOT_A ? 0 : s >= DOT_B ? 1 : (s - DOT_A) * DOT_K;
+            // threshold, the chosen cells round down more often, a dark band. A chat's picture keeps only a share of
+            // the step everywhere (Look.imageDither): the same cells, a calmer grain behind the text.
+            const share = (s <= DOT_A ? 0 : s >= DOT_B ? 1 : (s - DOT_A) * DOT_K) * dither;
             if (share < 1) {
               // The same light in the tone's steps (a picture's `lv` is IMAGE_LEVELS): no second division. A chat's
               // picture (Look.imageTone) has finer tone: at 32 levels its darkest light was a regular dot screen of
