@@ -77,6 +77,8 @@ interface Props {
 }
 
 const NO_EFFORTS: Effort[] = [];
+/** The phrase's word while Persistent fixes the effort. */
+const PERSISTENT_WORD = 'Persistent';
 /** The disabled track of a model with one level or none: two stops with no names. */
 const NO_STOPS = ['', ''] as const;
 /** The panel's width (composer.css `.mx`): one column of models, the scale and the speeds across it. */
@@ -107,12 +109,6 @@ const PhraseTrigger = forwardRef<HTMLButtonElement, ChipProps>(function PhraseTr
     if (!e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229 && triggerKey(e)) onKeyDown?.(e);
   }} />;
 });
-
-/** A step of the level while Persistent fixes it: Persistent's mark answers, one small step and home. */
-function nudgePersistent(phrase: HTMLElement | null) {
-  const mark = phrase?.closest('.cmp-agent')?.querySelector('.pz .ux-mark');
-  play(mark, [{ transform: 'translateX(0px)' }, { transform: 'translateX(-2px)', offset: 0.3 }, { transform: 'translateX(0px)' }], { duration: 260, easing: EASE_OUT });
-}
 
 /** The phrase, or a quiet placeholder while nothing is known of the agent yet. */
 export const ModelEffort = memo(
@@ -168,13 +164,14 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
   const now: Setting = { level: committed ? efforts.indexOf(committed) : -1, ultra: false };
   const shownLevel = preview ?? committed;
   // A model with levels always names one (choice.ts gives it its default level, High, when none is
-  // chosen): never "Default". A model with none names no level, nor does one that runs Persistent
-  // (the level is fixed meanwhile; its chip beside the phrase says it).
+  // chosen): never "Default". A model with none names no level. While Persistent is on the effort is
+  // fixed and the phrase says so in the level's place: "GPT-6.3 Astra · Persistent".
   const fixed = !!persistent?.on;
-  const word = shownLevel && !fixed ? effortName(shownLevel) : undefined;
-  // Persistent switched in this render: the phrase and its chip change in one commit, on one clock (Chip.tsx `PAIR`).
+  const word = fixed ? PERSISTENT_WORD : shownLevel ? effortName(shownLevel) : undefined;
+  // Persistent switched in this render: the word rolls to it (up) and back to the level (down) on the
+  // reel's clock, as a level stepped does.
   const fixedWas = useRef(fixed);
-  const paired = fixedWas.current !== fixed;
+  const switched = fixedWas.current !== fixed;
   useLayoutEffect(() => {
     fixedWas.current = fixed;
   });
@@ -182,7 +179,7 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
 
   // A step by key rolls the word the way it went; anything else changes it in place.
   const stepped = useRef<0 | 1 | -1>(0);
-  const roll = stepped.current > 0 ? 'up' : stepped.current < 0 ? 'down' : undefined;
+  const roll = switched ? (fixed ? 'up' : 'down') : stepped.current > 0 ? 'up' : stepped.current < 0 ? 'down' : undefined;
   useLayoutEffect(() => {
     stepped.current = 0;
   });
@@ -219,7 +216,7 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
 
   const step = (dir: 1 | -1) => {
     // Persistent fixes the effort: no step, the Persistent chip's mark answers in place of the word.
-    if (fixed) return nudgePersistent(chip.current);
+    if (fixed) return nudge(dir);
     const to = stepStop(now.level, dir, efforts.length);
     if (to === null) return nudge(dir);
     stepped.current = dir;
@@ -253,9 +250,10 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
   const speeds = choice.speeds;
   // The other agents with models to offer, in the order they come.
   const otherAgents = useMemo(() => others.map((o) => o.provider).filter((p, i, all) => all.indexOf(p) === i), [others]);
-  // The effort scale stands for the model in use only when it has more than one level, and is free
-  // only while Persistent is off.
-  const scaleShown = efforts.length > 1 && !fixed;
+  // The effort scale stands for the model in use only when it has more than one level, and takes
+  // the keys only while Persistent is off (on, it stays dimmed at the level it keeps).
+  const levelsShown = efforts.length > 1;
+  const scaleShown = levelsShown && !fixed;
   // Which side it opens on is decided once, for the tallest it can come to (panel-nav.ts
   // `panelReach`): every model listed now, and a scale if any of the chat's own models has one.
   const reach = panelReach({
@@ -547,7 +545,7 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
     parts.push({ k: `word:${word}`, className: 'ph-word', node: <span data-preview={preview ? '' : undefined}>{word}</span> });
   }
   const tip = due ? 'From your next message' : 'Model and effort' + (fast && speedInfo?.paid ? ` · ${speedInfo.name} on extra usage` : '');
-  const aria = `Model and effort: ${name}${word ? `, ${word}` : fixed ? ', Persistent' : ''}${fast ? `, ${speedInfo?.name ?? 'fast'} speed${speedInfo?.paid ? ', billed as extra usage' : ''}` : ''}`;
+  const aria = `Model and effort: ${name}${word ? `, ${word}` : ''}${fast ? `, ${speedInfo?.name ?? 'fast'} speed${speedInfo?.paid ? ', billed as extra usage' : ''}` : ''}`;
 
   const onTriggerKey = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -619,12 +617,12 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
   // dimmer; let go, it is sent. Its row is always there: for a model with one level or none it is
   // the quiet disabled track (no word, no thumb), so a pick never changes the panel's height.
   const scaleView = (
-    <div className="mx-effort" data-none={scaleShown ? undefined : ''} data-persist={persistent ? '' : undefined}>
+    <div className="mx-effort" data-none={levelsShown ? undefined : ''} data-fixed={fixed && levelsShown ? '' : undefined}>
       <div className="mx-track" data-col="scale">
-        {scaleShown ? (
-          <Slider stops={stopNames} value={scaleAt} onChange={slide} onCommit={land} label={`Effort for ${name}`} className="mx-slider" />
+        {levelsShown ? (
+          <Slider stops={stopNames} value={scaleAt} onChange={slide} onCommit={land} label={fixed ? 'Effort is fixed while Persistent is on' : `Effort for ${name}`} className="mx-slider" disabled={fixed} />
         ) : (
-          <Slider stops={NO_STOPS} value={0} onChange={() => {}} label={fixed ? 'Effort is fixed while Persistent is on' : `${name} has no effort levels`} className="mx-slider" disabled />
+          <Slider stops={NO_STOPS} value={0} onChange={() => {}} label={`${name} has no effort levels`} className="mx-slider" disabled />
         )}
       </div>
       {/* Persistent's key at the row's end: the same switch as its chip on the bar. The panel stays open. */}
@@ -739,7 +737,6 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
               data-glide="reel"
               data-word={word ? '' : undefined}
               data-roll={roll}
-              data-pair={paired ? (fixed ? 'on' : 'off') : undefined}
               data-late={late || undefined}
               aria-label={aria}
               aria-keyshortcuts={`ArrowUp ArrowDown ${isMac ? 'Meta+Alt' : 'Alt'}+ArrowRight ${isMac ? 'Meta+Alt' : 'Alt'}+ArrowLeft ${isMac ? 'Meta' : 'Control'}+Period`}

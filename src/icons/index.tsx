@@ -416,6 +416,8 @@ const THIN: Partial<Record<IconName, IconWeight>> = {
   'caret-up': 'bold',
   'caret-updown': 'bold',
   ultracode: 'bold',
+  // As heavy as ultracode's chevrons beside it on the bar.
+  persistent: 'bold',
   check: 'bold',
   checks: 'bold',
   x: 'bold',

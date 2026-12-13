@@ -103,18 +103,6 @@ const rooms = new WeakMap<HTMLElement, { edge: Animation | null; px: number }>()
 const QUICK_MS = 110;
 /** How long a rolled word waits in a chip that grows: by then the moving edge is past it. */
 const GROW_WAIT = 34;
-/**
- * Two chips that change in one commit (Persistent's switch and the phrase that drops or takes back
- * its level: `data-pair` on both, "on" or "off" as the switch went): one clock for both and for what
- * rides beside them, so neither moving end ever crosses the other or the chip beyond. Every glide of
- * the pair waits until a leaving word has gone and runs on one curve: turning on as a chip that grows
- * (quick off the mark), turning off as one that shrinks (slow, so the switch's word rolls away inside
- * it). A word that arrives waits until the moving ends are nearly home (`PAIR_IN`). (Each on its own
- * clock, the growing switch set off at once while the shrinking phrase held its neighbours 36 ms:
- * the switch's end ran 40 px over ultracode's mark.)
- */
-const PAIR = { on: { duration: 150, delay: 36, easing: EASE_OUT }, off: { duration: 150, delay: 36, easing: EASE_STD } };
-const PAIR_IN = { on: 80, off: 110 };
 /** When each chip's last word began to roll in, and which way: a step that comes while it still rolls in sends it on from where it stands. */
 const rolled = new WeakMap<HTMLElement, { t: number; way: 1 | -1 }>();
 
@@ -215,17 +203,12 @@ function morph(el: HTMLElement, anchor: 'left' | 'right', was: Measure, now: Mea
   // shrinking, it sets off slowly while the old word rolls away, then follows. The lengths make
   // both land within half a pixel in the same frame or two as the word. Else a chip that
   // shrinks holds its edge until the old word has gone.
-  const pair = el.dataset.pair === 'on' || el.dataset.pair === 'off' ? el.dataset.pair : null;
-  const onReel = !pair && !!roll && el.dataset.glide === 'reel';
+  const onReel = !!roll && el.dataset.glide === 'reel';
   // A step while the last glide still runs starts from where that one stands (glideBy), so quick
   // steps never jump (each glide's offset is from the layout it was measured against).
-  const glide = pair
-    ? PAIR[pair]
-    : onReel
-      ? { duration: grows ? ROLL_MS + GROW_WAIT : ROLL_MS - 30, easing: grows ? EASE_OUT : EASE_STD }
-      : { duration: dur, delay: grows ? 0 : 36, easing: grows ? EASE_OUT : EASE_STD };
-  // What arrives waits for the pair's clock to start.
-  const lead = pair ? PAIR[pair].delay + (grows ? PAIR_IN[pair] : 0) : 0;
+  const glide = onReel
+    ? { duration: grows ? ROLL_MS + GROW_WAIT : ROLL_MS - 30, easing: grows ? EASE_OUT : EASE_STD }
+    : { duration: dur, delay: grows ? 0 : 36, easing: grows ? EASE_OUT : EASE_STD };
   if (Math.abs(d) > 0.5) {
     seat(el, anchor);
     const before = rooms.get(el);
@@ -268,11 +251,11 @@ function morph(el: HTMLElement, anchor: 'left' | 'right', was: Measure, now: Mea
     if (before === undefined && roll) {
       // On the old word's clock. In a chip that grows the word waits two frames, until the
       // moving edge (or, at the fixed end, what stands left of it) has passed where it stands.
-      play(part, roll.in, { duration: ROLL_MS, delay: pair ? lead : grows ? GROW_WAIT : 0, easing: ROLL_EASE, fill: 'backwards' });
+      play(part, roll.in, { duration: ROLL_MS, delay: grows ? GROW_WAIT : 0, easing: ROLL_EASE, fill: 'backwards' });
     } else if (before === undefined) {
       // Arrived: in once what stood there has gone, and behind the moving edge (a growing chip's
       // edge is nearly home by then).
-      play(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 80, delay: pair ? Math.max(OUT, lead) : Math.max(OUT, grows ? Math.round(dur * 0.4) : 0), easing: 'linear', fill: 'backwards' });
+      play(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 80, delay: Math.max(OUT, grows ? Math.round(dur * 0.4) : 0), easing: 'linear', fill: 'backwards' });
     } else if (Math.abs(here - before) > 0.5) glideBy(part, sign * (here - before), glide);
   }
 }

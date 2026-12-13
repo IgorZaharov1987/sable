@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
+import { lstat, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { App } from '../app';
 import type { AgentUpdate, ModelInfo, ProviderId } from '../../shared/protocol';
@@ -65,6 +66,45 @@ export interface AgentUpdateHost {
   toast(text: string): void;
   /** The automatic updates' switch (`AppSettings.updateAgents`). */
   auto(): boolean;
+  /** Removes what an earlier install left behind (`sweepLeftovers`); how many went. */
+  sweep?(): Promise<number>;
+}
+
+/**
+ * npm installs a new version beside the old one and renames the old folder to `.codex-<random>` to
+ * delete it; while any codex.exe of it runs (a terminal's too) that delete fails with EPERM, the
+ * install still succeeds, and the folder stays for good. On a later look each such folder directly
+ * in the global `@openai` folder goes: renamed first (a folder Windows still holds open refuses the
+ * rename, and is left for the next look whole, never half deleted), then removed. Never through a
+ * link: neither `@openai` nor a leftover may be one (junctions read as links), and `rm` removes a link
+ * found inside without following it. At most `max` folders a look.
+ */
+export async function sweepLeftovers(openai: string, max = 3): Promise<number> {
+  let dir: string;
+  try {
+    const top = await lstat(openai);
+    if (!top.isDirectory() || top.isSymbolicLink() || path.resolve(realpathSync(openai)).toLowerCase() !== path.resolve(openai).toLowerCase()) return 0;
+    dir = path.resolve(openai);
+  } catch {
+    return 0;
+  }
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => /^\.codex-[A-Za-z0-9_-]{2,40}$/.test(n)).slice(0, 16);
+  let gone = 0;
+  for (const name of names) {
+    if (gone >= max) break;
+    const at = path.join(dir, name);
+    try {
+      const st = await lstat(at);
+      if (!st.isDirectory() || st.isSymbolicLink()) continue;
+      const doomed = name.endsWith('-sable-gone') ? at : `${at}-sable-gone`;
+      if (doomed !== at) await rename(at, doomed);
+      await rm(doomed, { recursive: true, force: true, maxRetries: 0 });
+      gone++;
+    } catch {
+      // Still held (EPERM, EBUSY) or already gone: the next look tries again.
+    }
+  }
+  return gone;
 }
 
 /** Why an install failed, in a plain sentence, and whether it is the lock that a running Codex holds. */
@@ -134,6 +174,8 @@ export class AgentUpdater {
 
   private async look(asked: boolean): Promise<AgentUpdate> {
     const every = this.opts.everyMs ?? EVERY_MS;
+    // What an earlier install could not delete (a running codex.exe held it): gone now if it can be.
+    await this.host.sweep?.().catch(() => 0);
     const before = this.state.status;
     this.set({ status: 'checking' });
     let current: string | undefined;
@@ -271,6 +313,13 @@ export function registerAgentUpdates(app: App, opts: { supported: boolean }) {
     announce: () => void app.reannounce('codex'),
     toast: (text) => app.emit({ type: 'toast', level: 'success', text }),
     auto: () => app.store.state.settings.updateAgents !== false,
+    async sweep() {
+      const n = npm();
+      if (!n) return 0;
+      const root = await run(n.node, [n.cli, 'root', '-g'], 15_000);
+      const dir = root.ok ? root.output.split('\n').find((l) => l.trim() && !/^\s*npm/i.test(l))?.trim() : undefined;
+      return dir && path.isAbsolute(dir) ? sweepLeftovers(path.join(dir, '@openai')) : 0;
+    },
   };
   const updater = new AgentUpdater('codex', host, (state) => app.emit({ type: 'agentUpdate.state', state }), { supported, command: CODEX_COMMAND });
   app.agentUpdates = [updater];

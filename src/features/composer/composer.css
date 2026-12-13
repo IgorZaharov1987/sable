@@ -1250,8 +1250,7 @@
   opacity: 0.6;
 }
 
-/* ── ultracode and Persistent: switches of their own beside the phrase (Ultracode.tsx, Persistent.tsx) ──
-   Both wear `.ux` (Persistent adds `.pz` and stands nearest the phrase): one look, one way to shed.
+/* ── ultracode: a switch of its own beside the phrase (Ultracode.tsx) ──
    Off, its mark alone: a bare round chip of 28 in the quiet tone of every chip without a fill.
    On, a chip that is on, as every engaged control: the hover fill held, the hairline a step up,
    the mark ivory, and the word after the mark. The mark stands 7 in from the chip's far end in
@@ -1307,6 +1306,45 @@
 }
 
 .ux[data-on]:active {
+  --chip-bg: var(--fill-3);
+}
+
+/* ── Persistent: a switch of its own, nearest the phrase (Persistent.tsx) ──
+   One skin at every width, the mark alone (the phrase says "· Persistent" while it is on): a disc of
+   28 that paints itself (it never changes width, so it needs no gliding skin). Off, bare: no fill and
+   no edge, the infinity in the level word's tone; pointed at, the hover fill. On, a control that is
+   on: the hover fill held and the hairline a step up, the mark ivory. It stands one pixel nearer the
+   phrase than its 4 px gap, so the infinity's ink has as much air on both sides (ultracode's chevrons
+   to its left, the phrase's words to its right: 20 px each at 1x). */
+.pz {
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  margin: 0 -1px 0 1px;
+  background-color: var(--chip-bg);
+  box-shadow: var(--chip-ring);
+}
+
+.pz svg {
+  color: var(--text-2);
+}
+
+.pz:hover svg {
+  color: var(--text);
+}
+
+.pz[data-on] {
+  --chip-bg: var(--fill-2);
+  --chip-ring: var(--press-down);
+  color: var(--text);
+}
+
+.pz[data-on] svg {
+  color: var(--text);
+}
+
+.pz[data-on]:active {
   --chip-bg: var(--fill-3);
 }
 
@@ -1472,7 +1510,7 @@
   display: flex;
   align-items: flex-end;
   height: 50px;
-  padding: 0 8px 4px;
+  padding: 0 8px 5px;
 }
 
 .mx-track,
@@ -1481,21 +1519,23 @@
   min-width: 0;
 }
 
-/* Persistent's key at the end of the effort's row (Phrase.tsx), where the model offers it: a bare disc
-   of 28 on the track's centre line (the row's 4 px foot and the slider's 7 px foot and half its 14 px
-   rail: 18 px up), 8 px after the track's end, the row's inset after it. Off, its mark in the level
-   word's tone; pointed at or focused, the row's hover fill; on, held as a chip that is on is (the
-   hover step and the hairline a step up) with the mark ivory. The slider beside it is then the quiet
-   disabled track: the effort is fixed. */
+/* Persistent's key at the end of the effort's row (Phrase.tsx), where the model offers it: 30 px, as
+   the panel's controls, as far from the panel's right rim as from its bottom rim (8 px: the pane's
+   4 px padding and 4 more), centred on the slider's line (the row's 5 px foot, the slider's 7 px foot
+   and half its 14 px rail: 19 px up), 8 px after the track. Its corner is the pane's less its 8 px
+   distance to the rim. The bar's switch's skin: off bare with the mark in the level word's tone,
+   pointed at or focused the hover fill, on the hover fill held with the hairline a step up and the
+   mark ivory. While it is on the slider beside it is dimmed and disabled at the level it keeps. */
 .mx-pz {
   flex: none;
+  align-self: flex-end;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin-left: 8px;
-  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  margin: 0 -4px -1px 8px;
+  border-radius: calc(var(--r-float) - 8px);
   color: var(--text-2);
   outline: none;
   cursor: default;
@@ -1506,7 +1546,7 @@
 
 .mx-pz[data-highlighted] {
   color: var(--text);
-  background-color: var(--fill-1);
+  background-color: var(--fill-2);
 }
 
 .mx-pz[data-state='checked'] {
@@ -1523,8 +1563,15 @@
   scale: 0.94;
 }
 
-/* A model with one level or none: the track alone, quiet, in the same row (no word, no thumb). */
-.mx-effort[data-none] :is(.sls-thumb, .sls-tick, .sls-word) {
+/* A model with one level or none: the track alone, quiet, in the same row (no word, no thumb, and no
+   fill: at the first stop it was a bright 7 px stub at the track's left end). */
+.mx-effort[data-none] :is(.sls-thumb, .sls-tick, .sls-word, .sls-fill) {
+  visibility: hidden;
+}
+
+/* Persistent on: the slider stays where it was, dimmed and disabled (ui.css `.sls[data-disabled]`) with
+   its thumb at the level it keeps; no level word rides over it, the phrase says Persistent. */
+.mx-effort[data-fixed] .sls-word {
   visibility: hidden;
 }
 

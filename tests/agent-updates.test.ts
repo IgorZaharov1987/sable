@@ -3,9 +3,11 @@
  * in the model menu because his Codex CLI was 0.166.0; an old CLI never lists it. The updater's rules
  * against a fake world: no npm, no network, no CLI is run.
  */
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentUpdate, ModelInfo } from '@shared/protocol';
-import { AgentUpdater, failure, updatedWords, type AgentUpdateHost } from '../server/services/agent-updates';
+import { AgentUpdater, failure, sweepLeftovers, updatedWords, type AgentUpdateHost } from '../server/services/agent-updates';
 
 const ASTRA: ModelInfo = { id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', isDefault: true, picker: true, persistent: true };
 const SOL: ModelInfo = { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', picker: true };
@@ -120,5 +122,45 @@ describe('Codex kept current', () => {
     expect(failure('npm ERR! code ENOTFOUND').text).toBe('npm could not be reached.');
     expect(failure('EPERM: operation not permitted, unlink codex.exe').locked).toBe(true);
     expect(updatedWords('Codex', '0.177.4', [SOL], [SOL])).toBe('Codex updated to 0.177.4.');
+  });
+});
+
+describe("what a locked install left behind", () => {
+  it('removes the .codex-* folders npm could not delete, never through a link, at most a few a look', async () => {
+    const base = mkdtempSync(path.join(process.env.TEMP ?? process.env.TMP ?? '.', 'codex-leftovers-'));
+    try {
+      const openai = path.join(base, 'node_modules', '@openai');
+      const outside = path.join(base, 'outside');
+      mkdirSync(path.join(openai, 'codex', 'bin'), { recursive: true });
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(path.join(outside, 'keep.txt'), 'mine');
+      for (const n of ['.codex-a1B2c3', '.codex-d4E5f6', '.codex-g7H8i9', '.codex-j0K1l2']) {
+        mkdirSync(path.join(openai, n, 'vendor'), { recursive: true });
+        writeFileSync(path.join(openai, n, 'vendor', 'codex.exe'), 'x');
+      }
+      // A leftover-looking link (a junction on Windows) to a folder elsewhere, and one inside a leftover.
+      symlinkSync(outside, path.join(openai, '.codex-linked'), 'junction');
+      symlinkSync(outside, path.join(openai, '.codex-a1B2c3', 'link'), 'junction');
+      expect(await sweepLeftovers(openai, 3)).toBe(3);
+      expect(await sweepLeftovers(openai, 3)).toBe(1);
+      // The real package, the link and what it points to are untouched.
+      expect(existsSync(path.join(openai, 'codex', 'bin'))).toBe(true);
+      expect(existsSync(path.join(openai, '.codex-linked'))).toBe(true);
+      expect(existsSync(path.join(outside, 'keep.txt'))).toBe(true);
+      expect(await sweepLeftovers(openai, 3)).toBe(0);
+      // A folder that is itself a link is never swept.
+      const linkedRoot = path.join(base, 'linked-openai');
+      symlinkSync(openai, linkedRoot, 'junction');
+      expect(await sweepLeftovers(linkedRoot)).toBe(0);
+    } finally {
+      rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+
+  it('a look sweeps first, also when there is nothing to install', async () => {
+    const sweep = vi.fn(async () => 1);
+    const w = world({ version: '0.177.4', sweep });
+    await make(w).run(false);
+    expect(sweep).toHaveBeenCalledTimes(1);
   });
 });

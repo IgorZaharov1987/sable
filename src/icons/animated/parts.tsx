@@ -315,6 +315,7 @@ export const ANIMATED: Record<string, AnimatedDef> = {
   // Phosphor's infinity as its centre line: one stroke from the break under the crossing, round the
   // right loop, through the crossing, round the left loop and back to the break, so it can draw itself.
   persistent: {
+    w: 24,
     parts: <D c="loop" d="M149.36,103.86L158.06,94.06A48,48,0,1,1,158.06,161.94L97.94,94.06A48,48,0,1,0,97.94,161.94L106.64,152.14" />,
   },
 
