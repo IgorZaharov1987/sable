@@ -24,7 +24,7 @@ import { parseJsonObject, writeDurable } from '../util/durable';
 /** The fields of a chat that are needed to show it again and resume it with its agent. */
 const RECORD_FIELDS = [
   'id', 'provider', 'providerSessionId', 'cwd', 'title', 'titleSource', 'titleAuthored', 'titleAsked', 'model', 'effort', 'mode',
-  'fast', 'speed', 'chat', 'ultracode', 'createdAt', 'updatedAt', 'pinned', 'archived', 'muted', 'branch', 'accountId', 'options',
+  'fast', 'speed', 'chat', 'ultracode', 'persistent', 'createdAt', 'updatedAt', 'pinned', 'archived', 'muted', 'branch', 'accountId', 'options',
   'lane', 'retainedLanes', 'agents', 'custom', 'movedFrom', 'returnAt', 'returnModels',
 ] as const satisfies readonly (keyof SessionMeta)[];
 

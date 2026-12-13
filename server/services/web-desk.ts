@@ -112,6 +112,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.setFast': no(SPENDS),
   'session.setSpeed': yes("A speed word of the chat's caps; costs quota as the desktop's own speed row does, nothing more."),
   'session.setUltracode': yes("On or off, for a chat this link opened: Claude Code's ultracode makes a turn do more work, so it costs quota as the desktop's own switch and the speed row do; what the agent may do without asking does not change; webSteerRefusal."),
+  'session.setPersistent': yes("On or off, for a chat this link opened whose model offers it: Persistent makes a turn work longer, so it costs quota as ultracode and the speed row do; what the agent may do without asking does not change; webSteerRefusal."),
   'session.rename': yes('Cosmetic: a title of at most 200 characters.'),
   'session.update': yes('Pinned, archived and unread only (narrow keeps no other key).'),
   'session.close': no(SPENDS),
@@ -307,7 +308,7 @@ export function deskSession(s: SessionMeta): SessionMeta {
   return {
     ...base,
     cwd: s.cwd ? deskFolder(s.cwd).path : '',
-    effort: s.effort, speed: s.speed, fast: s.fast, ultracode: s.ultracode,
+    effort: s.effort, speed: s.speed, fast: s.fast, ultracode: s.ultracode, persistent: s.persistent,
     queuePaused: s.queuePaused, muted: s.muted, review: s.review, reviewMany: s.reviewMany,
     serving: s.serving, servingSince: s.servingSince, chat: s.chat,
     // The sole server's address by its port alone ("localhost:5173"), so the chat's last line reads as on the desktop.
@@ -710,6 +711,8 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
       return await app.call('session.stopAgents', { sessionId: opened(ctx, raw) }, { allowed: ctx.allowed });
     case 'session.setUltracode':
       return await app.call('session.setUltracode', { sessionId: opened(ctx, raw), on: raw.on === true }, { allowed: ctx.allowed });
+    case 'session.setPersistent':
+      return await app.call('session.setPersistent', { sessionId: opened(ctx, raw), on: raw.on === true }, { allowed: ctx.allowed });
     case 'queue.resume':
       return await app.call('queue.resume', { sessionId: opened(ctx, raw) }, { allowed: ctx.allowed });
     case 'turn.check': {

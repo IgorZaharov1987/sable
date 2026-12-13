@@ -1244,7 +1244,7 @@ const DESK_VIA_PHONE = new Set(['search.messages', 'session.send', 'session.subm
 /** What a desk link may change in a chat: each asked webSteerRefusal before dispatch and at the provider write. */
 const DESK_INPUT = new Set(['session.interrupt', 'session.send', 'permission.respond', 'question.respond', 'phone.steerNow', 'session.setMode',
   'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.take',
-  'queue.resume', 'session.stopAgent', 'session.stopAgents', 'session.setUltracode', 'session.fork', 'turn.check', 'turn.checkStop']);
+  'queue.resume', 'session.stopAgent', 'session.stopAgents', 'session.setUltracode', 'session.setPersistent', 'session.fork', 'turn.check', 'turn.checkStop']);
 
 export class PhoneService {
   private server?: Server;

@@ -167,7 +167,7 @@ describe('what the browser\'s window offers', () => {
     expect(mayCall('history.list')).toBe(false);
     // Sable's own slash commands: only those a browser can run.
     const { appCommandsFor } = await import('../src/features/composer/commands');
-    expect(appCommandsFor('s1').map((c) => c.name).sort()).toEqual(['context', 'copy', 'diff', 'effort', 'fast', 'help', 'mode', 'model', 'new', 'rename', 'stop']);
+    expect(appCommandsFor('s1').map((c) => c.name).sort()).toEqual(['context', 'copy', 'diff', 'effort', 'fast', 'help', 'mode', 'model', 'new', 'persistent', 'rename', 'stop']);
     setRemote(null);
     expect(mayCall('history.list')).toBe(true);
     expect(appCommandsFor('s1').some((c) => c.name === 'terminal')).toBe(true);

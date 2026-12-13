@@ -11,8 +11,11 @@
  *   same way;
  * - the scale keeps Left, Right, Home, End and the page keys (ui/stops.ts `stopKey`); in the speeds
  *   Left and Right move along the row and stop at its ends;
- * - Tab goes scale, speeds, models and round (Shift+Tab back), landing on the speed in use and the
- *   model in use;
+ * - Tab goes scale, Persistent's key (where the model offers it), speeds, models and round (Shift+Tab
+ *   back), landing on the speed in use and the model in use;
+ * - Persistent's key stands at the scale's row's end: Up and Down treat it as that row, Left from it
+ *   goes to the scale (Right on the scale is the scale's own); with the scale fixed (Persistent on)
+ *   the key is the row;
  * - Home and End: the first and last model, the first and last speed.
  * Digits pick a level on the scale: 1 is the lowest.
  */
@@ -26,7 +29,7 @@ export const triggerKey = (e: KeyLike) => !altGraph(e) && !e.ctrlKey && !e.altKe
 /** Native text edits in the search field must bypass the menu's typeahead. */
 export const filterTextKey = (e: KeyLike) => !e.ctrlKey && !e.altKey && !e.metaKey && [...e.key].length === 1;
 
-export type Col = 'models' | 'scale' | 'speeds';
+export type Col = 'models' | 'scale' | 'persist' | 'speeds';
 
 export interface Where {
   col: Col;
@@ -40,6 +43,8 @@ export interface Shape {
   models: number;
   /** 1 when the model in use has a scale (its slider can take focus), else 0. */
   scale: number;
+  /** 1 when the model offers Persistent (its key at the scale's row's end), else 0. */
+  persist?: number;
   speeds: number;
   /** The model in use (its row in the list). */
   current: number;
@@ -47,14 +52,18 @@ export interface Shape {
   speed?: number;
 }
 
-const ORDER: Col[] = ['scale', 'speeds', 'models'];
+const ORDER: Col[] = ['scale', 'persist', 'speeds', 'models'];
 
-const count = (c: Col, s: Shape) => (c === 'models' ? s.models : c === 'scale' ? s.scale : s.speeds);
+const count = (c: Col, s: Shape) => (c === 'models' ? s.models : c === 'scale' ? s.scale : c === 'persist' ? (s.persist ?? 0) : s.speeds);
 
-/** The blocks as they stand on screen, top to bottom, the empty ones left out. */
+/** The row of the scale as Up and Down see it: the slider while it takes focus, else Persistent's key. */
+const rowCol = (s: Shape): Col | null => (s.scale > 0 ? 'scale' : (s.persist ?? 0) > 0 ? 'persist' : null);
+
+/** The blocks as they stand on screen, top to bottom, the empty ones left out (the scale's row once). */
 export function blocks(s: Shape): Col[] {
-  const order: Col[] = s.side === 'top' ? ['models', 'speeds', 'scale'] : ['scale', 'speeds', 'models'];
-  return order.filter((c) => count(c, s) > 0);
+  const row = rowCol(s);
+  const order: (Col | null)[] = s.side === 'top' ? ['models', 'speeds', row] : [row, 'speeds', 'models'];
+  return order.filter((c): c is Col => !!c && count(c, s) > 0);
 }
 
 /** The row a block is entered on by Tab. */
@@ -75,12 +84,17 @@ export function navigate(at: Where, key: string, shift: boolean, s: Shape): Wher
     }
     // On into the next block on screen: the models from their near end, the speeds on the one in use.
     const order = blocks(s);
-    const next = order[order.indexOf(at.col) + (down ? 1 : -1)];
+    const here = at.col === 'persist' && !order.includes('persist') ? rowCol(s)! : at.col;
+    const next = order[order.indexOf(here) + (down ? 1 : -1)];
     if (!next) return null;
     if (next === 'models') return { col: 'models', i: down ? 0 : s.models - 1 };
     return { col: next, i: entry(next, s) };
   }
   if (at.col === 'scale') return key === 'Tab' ? tab(at, shift, s) : null;
+  if (at.col === 'persist') {
+    if (key === 'ArrowLeft' && s.scale > 0) return { col: 'scale', i: 0 };
+    return key === 'Tab' ? tab(at, shift, s) : null;
+  }
   if (at.col === 'speeds' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
     const i = at.i + (key === 'ArrowRight' ? 1 : -1);
     return i >= 0 && i < n ? { col: at.col, i } : null;

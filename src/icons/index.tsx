@@ -73,6 +73,7 @@ import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
 import { CaretUpIcon } from '@phosphor-icons/react/dist/csr/CaretUp';
 import { CaretUpDownIcon } from '@phosphor-icons/react/dist/csr/CaretUpDown';
 import { CaretDoubleUpIcon } from '@phosphor-icons/react/dist/csr/CaretDoubleUp';
+import { InfinityIcon } from '@phosphor-icons/react/dist/csr/Infinity';
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
 import { ArrowDownIcon } from '@phosphor-icons/react/dist/csr/ArrowDown';
 import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
@@ -277,6 +278,8 @@ const ICONS = {
   'caret-updown': CaretUpDownIcon,
   /** Ultracode (the composer's switch and its row in the model and effort panel): two heads, one riding on the other. */
   ultracode: CaretDoubleUpIcon,
+  /** Persistent (the composer's switch and its key beside the effort slider): one line that goes round twice and never ends. */
+  persistent: InfinityIcon,
   'arrow-up': ArrowUpIcon,
   'arrow-down': ArrowDownIcon,
   'arrow-right': ArrowRightIcon,

@@ -180,7 +180,8 @@ describe('ultracode’s moment: one even hairline, and the field answers once', 
     expect(src.match(/fieldBeat\(/g)?.length).toBe(1);
     // The wave without the flash at its start, from the chip that is on (the phrase for an Ultra level).
     expect(src).toContain("fieldBeat('pulse', beatFrom(card.current), BEAT)");
-    expect(src).toMatch(/card\?\.querySelector\('\.ux\[data-on\]'\) \?\? card\?\.querySelector\('\.ph'\) \?\? card/);
+    // Ultracode's own chip, never Persistent's (which wears `.ux` too: Persistent.tsx).
+    expect(src).toMatch(/card\?\.querySelector\('\.ux:not\(\.pz\)\[data-on\]'\) \?\? card\?\.querySelector\('\.ph'\) \?\? card/);
     const beat = Number(/const BEAT = ([\d.]+);/.exec(src)?.[1]);
     // More than the soft pulse it was (0.7), within what the field takes (1.6).
     expect(beat).toBeGreaterThanOrEqual(1);

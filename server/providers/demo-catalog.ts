@@ -36,6 +36,8 @@ export const MODELS: ModelInfo[] = [
     efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     defaultEffort: 'medium',
     speeds: [{ id: 'fast', name: 'Fast', note: 'Extra usage', paid: true }],
+    // Persistent, as Codex's GPT-6.3 Astra lists it: the composer's Persistent switch is built against the demo.
+    persistent: true,
   },
   {
     id: 'demo-fast',

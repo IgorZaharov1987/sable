@@ -72,7 +72,7 @@ import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, CAP_GRACE_MS, CAP_START
 import { rankAccount } from '../shared/use-first';
 import { defaultChatsRoot, makeChatFolder, removeEmptyChatFolder } from './core/chats';
 import { speedFor, startSpeedFor } from '../shared/speed';
-import { defaultLevel, listedModel } from '../shared/effort';
+import { defaultLevel, listedModel, persistentOffered } from '../shared/effort';
 import { resultDigest, type WantedReceipts } from './core/delegate-result';
 import { DelegateJournal, type DelegateRecord } from './core/delegate-journal';
 import type { DelegateReceipts, Provider, ProviderContext, ProviderSession } from './providers/types';
@@ -2023,6 +2023,8 @@ export class App {
     // Its models known (or another model's): a chat with no effort of its own gets its default level.
     rt.onCaps = () => {
       if (this.fillEffort(rt) && rt.handle) void this.applyEffort(rt, rt.handle);
+      // The chat's models known again (a move of account, a switch of agent, a CLI update): Persistent stays only where its model offers it.
+      this.keepPersistent(rt);
     };
     rt.canBeginTurn = () => !this.disposed && !this.updates?.installing;
     rt.onTurnEnd = (r, error, opts) => this.afterTurn(r, error, opts?.hold, opts?.backgroundLimit);
@@ -3324,6 +3326,8 @@ export class App {
   private setSessionModel(rt: SessionRuntime, model: string) {
     if (!model || model === rt.meta.model) return;
     rt.update({ model });
+    // A model that does not offer Persistent turns it off (the level chosen meanwhile goes again).
+    this.keepPersistent(rt);
     // A speed the new model does not offer falls back to standard.
     let speed = false;
     if (rt.meta.speed && rt.meta.speed !== STANDARD_SPEED && speedFor(this.modelInfo(rt, model), rt.meta.speed) === STANDARD_SPEED) {
@@ -3364,6 +3368,27 @@ export class App {
     }
     // A model change can reset the agent's effort to the model's own: the session's goes again.
     if (rt.meta.effort) await this.effortFirst(rt, handle);
+  }
+
+  /**
+   * Persistent stays on only while the chat's model offers it (shared/effort.ts `persistentOffered`): a
+   * model, agent or account change whose model does not turns it off. Nothing is decided while the
+   * models are not known. True when it is on after the look.
+   */
+  private keepPersistent(rt: SessionRuntime): boolean {
+    if (!rt.meta.persistent) return false;
+    const caps = rt.caps ?? this.cachedCaps(rt.meta.provider, rt.meta.accountId ?? DEFAULT_ACCOUNT, rt.meta.cwd);
+    if (!caps?.models.length) return true;
+    if (persistentOffered(listedModel(caps.models, rt.meta.model))) return true;
+    rt.update({ persistent: undefined });
+    return false;
+  }
+
+  /** Whether a new chat may start Persistent: its model offers it, or its models are not known yet (`keepPersistent` looks again). */
+  private persistentStart(provider: ProviderId, accountId: string, cwd: string | undefined, model: string | undefined): boolean {
+    const caps = (cwd ? this.cachedCaps(provider, accountId, path.resolve(cwd)) : undefined) ?? this.cachedCaps(provider, accountId);
+    const models = caps?.models ?? this.modelsSeen.get(accountKey(provider, accountId));
+    return !models?.length || persistentOffered(listedModel(models, model));
   }
 
   /** Sessions whose running agent has not taken the effort they hold (it refused, or failed to answer). */
@@ -6312,6 +6337,8 @@ export class App {
       fast: undefined,
       ...startSpeed,
       ultracode: keeps ? target!.ultracode : undefined,
+      // Persistent belongs to the model the chat ran: a switch of agent turns it off.
+      persistent: undefined,
       options: keeps ? target!.options : withDefaultOptions(provider, settings.sessionOptions?.[provider]),
       movedFrom: undefined,
       returnModels: undefined,
@@ -7172,6 +7199,8 @@ export class App {
       ...this.startChoice(p.provider, accountId, cwd, p.model, p.effort),
       mode: p.mode ?? settings.defaultModes[p.provider] ?? 'default',
       ...(p.ultracode ? { ultracode: true } : {}),
+      // Persistent where the chat's model offers it (unknown models: kept, and checked once they are known, `keepPersistent`).
+      ...(p.persistent && this.persistentStart(p.provider, accountId, cwd, p.model ?? settings.defaultModels[p.provider]) ? { persistent: true } : {}),
       ...this.startSpeed(p.provider, accountId, cwd, p.model ?? settings.defaultModels[p.provider], p.speed ?? settings.defaultSpeeds?.[p.provider]),
       ...(p.chat ? { chat: true } : {}),
       // The Customize chat lives in Sable's own folder, never one of the sidebar's folders.
@@ -8076,6 +8105,18 @@ export class App {
       const rt = this.runtime(sessionId);
       await rt.handle?.setFast?.(fast);
       rt.update({ fast });
+      return { ok: true };
+    });
+    // Persistent: a mode of the chat's model (Codex's `persistent` effort), taken with the next message.
+    this.register('session.setPersistent', ({ sessionId, on }) => {
+      const rt = this.runtime(sessionId);
+      if (!on) {
+        rt.update({ persistent: undefined });
+        return { ok: true };
+      }
+      const caps = rt.caps ?? this.cachedCaps(rt.meta.provider, rt.meta.accountId ?? DEFAULT_ACCOUNT, rt.meta.cwd);
+      if (!persistentOffered(listedModel(caps?.models, rt.meta.model))) return { ok: false };
+      rt.update({ persistent: true });
       return { ok: true };
     });
     this.register('session.setUltracode', async ({ sessionId, on }) => {

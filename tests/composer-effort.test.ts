@@ -454,7 +454,8 @@ describe('the panel: one column, the models nearest the phrase, no empty band', 
     // Nearest the phrase what is set for the model (above it: at the bottom), beyond a hairline the list.
     expect(src).toMatch(/\{place\.side !== 'top' && settings\}[\s\S]*\{listView\}[\s\S]*\{place\.side === 'top' && settings\}/);
     // The slider's row is always there: a model with one level or none shows the disabled track.
-    expect(src).toMatch(/<Slider stops=\{NO_STOPS\} value=\{0\} onChange=\{\(\) => \{\}\} label=\{`\$\{name\} has no effort levels`\} className="mx-slider" disabled \/>/);
+    // (Persistent on fixes the effort: the same quiet track, named for why.)
+    expect(src).toMatch(/<Slider stops=\{NO_STOPS\} value=\{0\} onChange=\{\(\) => \{\}\} label=\{fixed \? 'Effort is fixed while Persistent is on' : `\$\{name\} has no effort levels`\} className="mx-slider" disabled \/>/);
     expect(read('src/styles/ui.css')).toMatch(/\.seg-pill \{[^}]*background-color: var\(--fill-3\);\n  box-shadow: var\(--press-up\);/s);
   });
 });

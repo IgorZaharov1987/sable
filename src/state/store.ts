@@ -137,6 +137,8 @@ interface Ui {
   homeAccount: Partial<Record<ProviderId, string>>;
   /** Start the next Claude Code session with ultracode on (only where `caps.features.ultracode`). */
   homeUltracode?: boolean;
+  /** Start the next chat of each agent Persistent (only where its model offers it, `ModelInfo.persistent`). */
+  homePersistent?: Partial<Record<ProviderId, true>>;
   /** The triage deck (every waiting permission and question across sessions) is open. Not persisted. */
   triageOpen?: boolean;
   /** The race view (features/race) shows this race while no session is open. Not persisted. */
@@ -307,9 +309,9 @@ export const useStore = create<Store>((set, get) => ({
       return { ui };
     });
     if (patch.homeProvider) homeChosen = true;
-    const { activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode } = get().ui;
+    const { activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode, homePersistent } = get().ui;
     try {
-      localStorage.setItem(UI_KEY, JSON.stringify({ activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider: homeChosen ? homeProvider : undefined, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode }));
+      localStorage.setItem(UI_KEY, JSON.stringify({ activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider: homeChosen ? homeProvider : undefined, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode, homePersistent }));
     } catch {
       /* private mode */
     }

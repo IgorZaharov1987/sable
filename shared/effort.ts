@@ -39,3 +39,26 @@ export function listedModel(models: readonly ModelInfo[] | undefined, id: string
   if (want && want !== 'default') return models.find((m) => m.id === want) ?? models.find((m) => m.resolved === want);
   return models.find((m) => m.id === 'default') ?? models.find((m) => m.isDefault) ?? models[0];
 }
+
+/**
+ * Persistent (Codex's `persistent` reasoning effort, the model keeps working on one task for hours): a
+ * mode beside the level, never a level of the scale. One rule for where it is offered: the chat's
+ * effective model lists it (`ModelInfo.persistent`). The bridge, the composer and `/persistent` ask this.
+ */
+export const PERSISTENT_EFFORT = 'persistent';
+
+export function persistentOffered(model: Pick<ModelInfo, 'persistent'> | undefined): boolean {
+  return !!model?.persistent;
+}
+
+/**
+ * The effort a turn carries: `persistent` while Persistent is on and the model offers it; else the
+ * chosen level where the model offers it (or where nothing about the model is known). The level is
+ * never touched by Persistent: off again, the chosen one goes as before.
+ */
+export function effortSent(persistent: boolean | undefined, chosen: Effort | undefined, model: Pick<ModelInfo, 'efforts' | 'persistent'> | undefined): string | undefined {
+  if (persistent && persistentOffered(model)) return PERSISTENT_EFFORT;
+  if (!chosen) return undefined;
+  if (model?.efforts && !model.efforts.includes(chosen)) return undefined;
+  return chosen;
+}

@@ -102,6 +102,20 @@ export function ultraChord(e: KeyLike, mac: boolean): boolean {
 /** The keys ultracode's switch is shown and announced with. */
 export const ultraKeys = (mac: boolean) => (mac ? 'mod+alt+u' : 'alt+u');
 
+/**
+ * The key that switches Persistent from anywhere in the composer: Alt+P (Command+Option+P on a Mac),
+ * the same modifier as ultracode's Alt+U. Free everywhere: no other Alt or Command+Option chord is a
+ * P (the palette's Ctrl+P is a plain Ctrl). Read by the letter, or by its place where Alt makes it
+ * type something else (Option+P on a Mac types π). A held key switches once.
+ */
+export function persistentChord(e: KeyLike, mac: boolean): boolean {
+  if (!effortMod(e, mac)) return false;
+  return /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'p' : e.code === 'KeyP';
+}
+
+/** The keys Persistent's switch is shown and announced with. */
+export const persistentKeys = (mac: boolean) => (mac ? 'mod+alt+p' : 'alt+p');
+
 /** Ctrl+. (Command+. on a Mac) opens the model and effort panel from anywhere in the composer. */
 export function opensPanel(e: KeyLike, mac: boolean): boolean {
   const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;

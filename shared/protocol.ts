@@ -161,6 +161,12 @@ export interface ModelInfo {
   group?: string;
   /** Speeds beyond standard the agent can run this model at (Claude Code's fast mode, Codex's service tiers). */
   speeds?: SpeedInfo[];
+  /**
+   * The model can run Persistent (Codex's `persistent` reasoning effort: it keeps working on one task for
+   * hours). A mode, not a level: kept out of `efforts`, switched per chat (`SessionMeta.persistent`), and
+   * while it is on it replaces the level (shared/effort.ts `effortSent`).
+   */
+  persistent?: true;
 }
 
 /** A speed beyond standard. Ids are the agent's own (Claude Code: `fast`; Codex: its service tier ids). */
@@ -549,6 +555,12 @@ export interface SessionMeta {
   chat?: boolean;
   /** Claude Code ultracode is on for this session (see `Capabilities.features.ultracode`). */
   ultracode?: boolean;
+  /**
+   * Persistent is on for this chat (`ModelInfo.persistent`, `session.setPersistent`): its agent gets the
+   * effort `persistent` in place of the level, which stays as chosen meanwhile. Absent: off. Turned off by
+   * a model, agent or account change whose model does not offer it.
+   */
+  persistent?: boolean;
   status: SessionStatus;
   createdAt: number;
   updatedAt: number;
@@ -3090,6 +3102,8 @@ export interface RpcMethods {
   'session.create': {
     params: {
       provider: ProviderId; cwd: string; model?: string; effort?: Effort; mode?: string; resume?: string; title?: string; accountId?: string; options?: SessionOptions; ultracode?: boolean; speed?: string;
+      /** Persistent from the start, where the chat's model offers it (`ModelInfo.persistent`). */
+      persistent?: boolean;
       /** "Continue in the other agent": a Sable session (any agent) whose conversation the new one starts from, as a compact handover sent ahead of the first message. The original is left as it is. */
       handoverFrom?: string;
       /**
@@ -3172,6 +3186,8 @@ export interface RpcMethods {
   'session.setSpeed': { params: { sessionId: string; speed: string }; result: { ok: boolean; speed: string } };
   /** Claude Code ultracode on or off: applied live to a running agent, and at every later start. */
   'session.setUltracode': { params: { sessionId: string; on: boolean }; result: { ok: boolean } };
+  /** Persistent on or off (`SessionMeta.persistent`): refused where the chat's model does not offer it; the agent takes it with the next message. */
+  'session.setPersistent': { params: { sessionId: string; on: boolean }; result: { ok: boolean } };
   'session.rename': { params: { sessionId: string; title: string }; result: { ok: boolean } };
   'session.update': { params: { sessionId: string; patch: Pick<Partial<SessionMeta>, 'pinned' | 'archived' | 'unread' | 'muted'> }; result: { ok: boolean } };
   'session.close': { params: { sessionId: string; remove?: boolean }; result: { ok: boolean } };
