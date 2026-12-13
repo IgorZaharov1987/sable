@@ -1,20 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Field, SPOT_PICTURE_FLOOR, type Look } from '../src/art/field';
-import { GROUND_COLUMN, GROUND_IMAGE_AIR, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FEATHER, GROUND_IMAGE_FEATHER_MIN, GROUND_IMAGE_LEVEL, groundColumn, pictureFeather, READING_COLUMN } from '../src/art/ground';
+import { GROUND_COLUMN, GROUND_IMAGE_AMOUNT, GROUND_IMAGE_HALFTONE, GROUND_IMAGE_LEVEL, groundAmount } from '../src/art/ground';
 
 /**
- * Round 11, one atmosphere: a picture in a chat is one picture across the stage, not a lit frame round a black
- * tunnel (r16: the stage's sides at 32-42 of 255, the column at 13). It passes behind the column at a little
- * under half its light, comes up beside it through a feather that is done by the flank's middle (so the outer
- * part of a flank is never brighter than its middle), and body text over it is full ivory, so it keeps its
- * contrast, and the secondary words step up with it (review r11 S5). Home over a picture keeps its Reach but
- * never goes to black at an edge; the sheet's rim is drawn over the picture as a light hairline. (The fades'
- * whole-line covers: tests/whole-edges.test.ts; the markdown tones through the cascade: picture-md-cascade.test.ts.)
+ * A picture in a chat is one even picture across the stage (C3, the owner, 13 Dec: "the middle goes dark and
+ * blurred"): no column, no feather, no blur behind the text, no darker foot, in every style (its edges:
+ * tests/picture-edges.test.ts). Body text over it is full ivory and the secondary words step up, so they keep their
+ * contrast at the brightest spot a picture can put behind them. Home over a picture keeps its Reach but never goes
+ * to black at an edge; the sheet's rim is drawn over the picture as a light hairline. (The fades' whole-line covers:
+ * tests/whole-edges.test.ts; the markdown tones through the cascade: picture-md-cascade.test.ts.)
  */
 
-/** The grey the fake picture is drawn in (0..255): an even mid grey, or a bright one for the column's worst case. */
-let grey = 90;
+/** The grey the fake picture is drawn in (0..255). */
+const grey = 90;
 class FakeCanvas {
   constructor(public width: number, public height: number) {}
   getContext() {
@@ -35,83 +34,64 @@ afterAll(() => {
 });
 const picture = { width: 1600, height: 900 } as unknown as CanvasImageSource & { width: number; height: number };
 const out = new Float32Array(4);
+const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-describe('a picture’s feather fits the stage’s flank', () => {
-  it('is done by the flank’s middle, between its least and its most', () => {
-    for (const stage of [986, 1146, 1300, 1626, 2200]) {
-      const flank = (stage - READING_COLUMN) / 2;
-      const f = pictureFeather(stage, READING_COLUMN);
-      expect(f).toBeGreaterThanOrEqual(GROUND_IMAGE_FEATHER_MIN);
-      expect(f).toBeLessThanOrEqual(GROUND_IMAGE_FEATHER);
-      if (f > GROUND_IMAGE_FEATHER_MIN) expect(GROUND_IMAGE_AIR + f).toBeLessThanOrEqual(flank / 2 + 0.5);
-    }
-    expect(pictureFeather(0, READING_COLUMN)).toBe(GROUND_IMAGE_FEATHER);
-    expect(pictureFeather(1626, READING_COLUMN)).toBe(GROUND_IMAGE_FEATHER);
-    expect(groundColumn(READING_COLUMN, true, false, 1146)[1]).toBe(pictureFeather(1146, READING_COLUMN));
-    // A narrow stage is no special case for a picture.
-    expect(groundColumn(READING_COLUMN, true, true, 986)).toEqual(groundColumn(READING_COLUMN, true, false, 986));
+describe('a chat’s picture is one even picture', () => {
+  it('is given no column, no bloom and one even light; the Settings miniature the same', () => {
+    const src = read('src/art/Backdrop.tsx');
+    expect(src).toContain('const col = wantsImage ? null : (column ?? groundColumn(reading, narrow));');
+    expect(src).toContain('even={wantsImage}');
+    expect(src).toContain('bloom={wantsImage ? null : bloom}');
+    expect(src).not.toContain('imageSides');
+    // Nothing of the old column is left for a picture: no blurred brightness, no evened sides, no feather.
+    const field = read('src/art/field.ts');
+    expect(field).not.toContain('soft?: Float32Array');
+    expect(field).not.toContain('sideGains');
+    const ground = read('src/art/ground.ts');
+    for (const gone of ['GROUND_IMAGE_DEPTH', 'GROUND_IMAGE_FEATHER', 'GROUND_COLUMN_IMAGE', 'pictureFeather', 'GROUND_IMAGE_BLOOM']) expect(ground).not.toContain(gone);
+    expect(read('src/features/session/SessionView.tsx')).not.toContain('--picture-feather');
   });
 
-  // A 1440 x 900 window: the ground's canvas is the window, centred on the 1146 px stage.
-  const W = 1440;
-  const H = 900;
-  const STAGE = 1146;
-  const aspect = W / H;
-  const left = (W - STAGE) / 2 / H;
-  const right = aspect - left;
-  const col = groundColumn(READING_COLUMN, true, false, STAGE);
-  const look: Look = {
-    variant: 'streaks',
-    palette: 'mint',
-    focus: [0.5, 0.5],
-    gain: 1,
-    speed: 0,
-    seed: 3.7,
-    full: true,
-    react: 0,
-    spot: [0.5, 0.542, 1],
-    imageSides: GROUND_IMAGE_CALM,
-    imageColour: true,
-    column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]],
-  };
-  let made: Field | null = null;
-  const field = () => {
-    if (made) return made;
-    made = new Field(look);
-    made.setImage(picture);
-    for (let t = 0; t <= 3000; t += 50) made.step(look, t, aspect);
-    return made;
-  };
-  const mean = (x0: number, x1: number) => {
-    const f = field();
-    let s = 0;
-    let n = 0;
-    for (let i = 0; i <= 16; i++)
-      for (let j = 0; j <= 40; j++) {
-        f.shade(x0 + ((x1 - x0) * i) / 16, 0.3 + (0.4 * j) / 40, out);
-        s += out[3];
-        n++;
-      }
-    return s / n;
-  };
-
-  it('leaves the outer 40 px of each flank no brighter than its middle (no lit frame)', () => {
-    const flank = (STAGE - READING_COLUMN) / 2 / H;
-    const edgeL = mean(left, left + 40 / H);
-    const midL = mean(left + flank / 2 - 12 / H, left + flank / 2 + 12 / H);
-    const edgeR = mean(right - 40 / H, right);
-    const midR = mean(right - flank / 2 - 12 / H, right - flank / 2 + 12 / H);
-    expect(edgeL).toBeLessThanOrEqual(midL * 1.02);
-    expect(edgeR).toBeLessThanOrEqual(midR * 1.02);
+  it('lights the middle of the stage as it lights the flanks, also behind the composer', () => {
+    const W = 1440;
+    const H = 900;
+    const aspect = W / H;
+    const look: Look = { variant: 'streaks', palette: 'mint', focus: [0.5, 0.5], gain: 0.4, speed: 0, seed: 3.7, full: true, react: 0, spot: [0.5, 0.5, 1], imageColour: true, even: true };
+    const f = new Field(look);
+    f.setImage(picture);
+    for (let t = 0; t <= 3000; t += 50) f.step(look, t, aspect);
+    const at = (x0: number, x1: number, y0: number, y1: number) => {
+      let s = 0;
+      let n = 0;
+      for (let i = 0; i <= 16; i++)
+        for (let j = 0; j <= 30; j++) {
+          f.shade(x0 + ((x1 - x0) * i) / 16, y0 + ((y1 - y0) * j) / 30, out);
+          s += out[3];
+          n++;
+        }
+      return s / n;
+    };
+    const middle = at(aspect / 2 - 0.2, aspect / 2 + 0.2, 0.1, 0.8);
+    const flank = at(0.2, 0.4, 0.1, 0.8);
+    const foot = at(aspect / 2 - 0.2, aspect / 2 + 0.2, 0.85, 1);
+    expect(middle).toBeGreaterThan(0.05);
+    expect(middle / flank).toBeGreaterThan(0.95);
+    expect(middle / flank).toBeLessThan(1.05);
+    expect(foot / middle).toBeGreaterThan(0.95);
   });
 
-  it('lets a little under half of the picture through behind the text, so flanks and column are one picture', () => {
-    const flank = (STAGE - READING_COLUMN) / 2 / H;
-    const mid = mean(left + flank / 2 - 12 / H, left + flank / 2 + 12 / H);
-    const column = mean(aspect / 2 - 0.3, aspect / 2 + 0.3);
-    expect(column / mid).toBeGreaterThan(0.35);
-    expect(column / mid).toBeLessThan(0.6);
-    expect(1 - GROUND_IMAGE_DEPTH).toBeGreaterThan(0.35);
+  it('takes no more of home’s Amount than the words over it allow; Halftone’s dots a step quieter', () => {
+    // Measured (cook/harness/c3.mjs, cook/stills/c3): the brightest 0.5% behind the text stood at 37 to 41 of 255 at
+    // Amount 2 and 8; at 30 it was 57 and at 100 it was 129 before the hold, 40 with it.
+    expect(GROUND_IMAGE_AMOUNT).toBeLessThanOrEqual(8);
+    expect(groundAmount({ amount: 100, sessionAmount: 100 }, true)).toBe(GROUND_IMAGE_AMOUNT);
+    expect(groundAmount({ amount: 2, sessionAmount: 100 }, true)).toBe(2);
+    // A pattern is not held: its column keeps the text on ink (tests/ground-contrast.test.ts).
+    expect(groundAmount({ amount: 100, sessionAmount: 100 })).toBe(100);
+    // The flanks' level of 0.3.23, now the whole stage's.
+    expect(GROUND_IMAGE_LEVEL).toBeLessThanOrEqual(0.5);
+    expect(GROUND_IMAGE_HALFTONE).toBeLessThan(0.7);
+    expect(read('src/art/Backdrop.tsx')).toContain("opacity: cfg.style === 'halftone' ? opacity * GROUND_IMAGE_HALFTONE : opacity");
   });
 });
 
@@ -119,7 +99,7 @@ describe('the text keeps its contrast over the picture', () => {
   const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   const L = ([r, g, b]: number[]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   const contrast = (fg: number, bg: number) => (fg + 0.05) / (bg + 0.05);
-  const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
+  const tokens = read('src/styles/tokens.css');
   const hex = (name: string) => {
     const h = new RegExp(`${name}: #([0-9a-f]{6});`).exec(tokens)![1];
     return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -132,53 +112,31 @@ describe('the text keeps its contrast over the picture', () => {
     const p = Number(m[2]) / 100;
     return a.map((v, i) => v * p + b[i] * (1 - p));
   };
+  /**
+   * The brightest ground a picture puts behind the text, measured in the page (cook/harness/c3.mjs: the 99.5th
+   * percentile of 6 px squares behind the reading column with the conversation hidden): 41 of 255, a white sun and
+   * clouds in the Dither style at the held Amount, 1440 x 900 and 1920 x 1080. The owner's picture: 36 to 38.
+   */
+  const BRIGHTEST = L([41, 41, 41]);
 
-  // The column's light under a bright picture, shaded by the field itself: 0.3.4's ground (a tenth of the picture
-  // behind the column, at home's level) against this one's (GROUND_IMAGE_DEPTH, at GROUND_IMAGE_LEVEL of home's).
-  const W = 1440;
-  const H = 900;
-  const aspect = W / H;
-  const columnLight = (depth: number, gain: number) => {
-    const col = [READING_COLUMN + 2 * 40, GROUND_IMAGE_FEATHER, depth, 190, 0.6];
-    const look: Look = { variant: 'streaks', palette: 'mint', focus: [0.5, 0.5], gain, speed: 0, seed: 3.7, full: true, react: 0, spot: [0.5, 0.542, 1], imageSides: GROUND_IMAGE_CALM, imageColour: true, column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]] };
-    const f = new Field(look);
-    f.setImage(picture);
-    for (let t = 0; t <= 3000; t += 50) f.step(look, t, aspect);
-    // The column's right part (where r16 and r17 D02-owner measured its brightest spot), its upper two thirds.
-    let s = 0;
-    let n = 0;
-    for (let i = 0; i <= 8; i++)
-      for (let j = 0; j <= 20; j++) {
-        f.shade(aspect / 2 + 0.12 + (0.14 * i) / 8, 0.2 + (0.45 * j) / 20, out);
-        s += out[3];
-        n++;
-      }
-    return s / n;
-  };
+  it('body text reads at 12.5:1 or better, the secondary words at 7:1 (AAA), the tertiary at 4.5:1 (AA)', () => {
+    // 0.3.4's floors (15.7, 8.7 and 4.5) were taken over a near-black column, the dark middle the owner turned down;
+    // body text is full ivory already, so over the even picture the floors are reading ones: AA for the tertiary
+    // words, AAA for the secondary, body text well past AAA.
+    expect(contrast(L(hex('--text')), BRIGHTEST)).toBeGreaterThanOrEqual(12.5);
+    expect(contrast(L(mixed('--text-2-lift')), BRIGHTEST)).toBeGreaterThanOrEqual(7);
+    expect(contrast(L(mixed('--text-3-lift')), BRIGHTEST)).toBeGreaterThanOrEqual(4.5);
+  });
 
-  it('the secondary words over a picture keep at least 0.3.4’s contrast on the column’s brightest ground', () => {
-    grey = 230;
-    let ratio: number;
-    try {
-      ratio = columnLight(GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL) / columnLight(0.9, 1);
-    } finally {
-      grey = 90;
-    }
-    // More of the picture reaches the column now, by about the measured step (r16 to r17 D02-owner: the picture's
-    // part of the brightest column spot went from L 0.0012 to 0.0036 over the sheet's own 0.0028).
-    expect(ratio).toBeGreaterThan(1.5);
-    const INK = 0.0028;
-    const then = 0.004;
-    const now = INK + (then - INK) * Math.max(ratio, 3);
-    for (const [tone, lift] of [['--text-3', '--text-3-lift'], ['--text-2', '--text-2-lift']] as const) {
-      const before = contrast(L(hex(tone)), then);
-      expect(contrast(L(mixed(lift)), now), tone).toBeGreaterThanOrEqual(before);
-      // A step, not a new tone: still under the next tone up.
-      expect(L(mixed(lift))).toBeLessThan(L(tone === '--text-3' ? hex('--text-2') : hex('--text')));
-    }
-    // The body: full ivory over the picture keeps the contrast the softer body had on 0.3.4's ground.
-    const body = L(hex('--text-2')) * 0.14 + L(hex('--text')) * 0.86;
-    expect(contrast(L(hex('--text')), now)).toBeGreaterThanOrEqual(contrast(body, then) - 0.05);
+  it('keeps three tones: each lift a step under the next tone up, over its own tone', () => {
+    const t2 = L(mixed('--text-2-lift'));
+    const t3 = L(mixed('--text-3-lift'));
+    expect(t3).toBeGreaterThan(L(hex('--text-3')));
+    expect(t3).toBeLessThan(L(hex('--text-2')));
+    expect(t2).toBeGreaterThan(L(hex('--text-2')));
+    expect(t2).toBeLessThan(L(hex('--text')));
+    // Apart enough to read as two tones (relative luminance at least 1.4 times).
+    expect(t2 / t3).toBeGreaterThan(1.4);
   });
 });
 
