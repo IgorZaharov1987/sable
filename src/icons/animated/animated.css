@@ -929,6 +929,26 @@ svg[data-icon='check'] {
   100% { stroke-dasharray: 1 2; stroke-dashoffset: 0; transform: translateY(0); }
 }
 
+/* persistent: the line is taken back to the break under the crossing and drawn once more round both
+   loops, the right one first, landing where it began; a switch turned on from a key draws it from
+   the break. Pressed: the default pinch. */
+svg[data-icon='persistent'] {
+  &:is([data-ai], [data-ai-play] *) .loop { --ai-h: ai-loop 780ms linear; }
+  &[data-ai-in] { --ai-n: none; }
+  &[data-ai-in] .loop { --ai-n: an-loop 520ms var(--ai-out); }
+}
+[data-ai-play] > svg[data-icon='persistent'] .loop { --ai-h: an-loop 520ms var(--ai-out); }
+@keyframes ai-loop {
+  0% { stroke-dasharray: 1 2; stroke-dashoffset: 0; animation-timing-function: var(--ai-out); }
+  20% { stroke-dasharray: 1 2; stroke-dashoffset: 0.86; animation-timing-function: linear; }
+  26% { stroke-dasharray: 1 2; stroke-dashoffset: 0.86; animation-timing-function: var(--ai-io); }
+  100% { stroke-dasharray: 1 2; stroke-dashoffset: 0; }
+}
+@keyframes an-loop {
+  0% { stroke-dasharray: 1 2; stroke-dashoffset: 0.86; }
+  100% { stroke-dasharray: 1 2; stroke-dashoffset: 0; }
+}
+
 /* speed: the bolt lifts, hangs, and strikes: it lands a hair deep and lights for a moment. Pressed: it lights. */
 svg[data-icon='bolt'] {
   &:is([data-ai], [data-ai-play] *) {

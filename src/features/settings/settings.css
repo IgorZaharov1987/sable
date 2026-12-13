@@ -1395,6 +1395,17 @@ button.xrow-head:disabled:hover {
   width: 96px;
 }
 
+/* An agent's CLI after its version (About.tsx `AgentState`): where it stands a step quieter, a spinner
+   beside the word while it works, its one action after it; why it failed stands under the name. */
+.about-agent-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  color: var(--text-3);
+  text-align: right;
+}
+
 .about-upd-error {
   color: var(--red);
 }

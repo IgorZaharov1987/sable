@@ -1,6 +1,6 @@
 import { DEFAULT_ACCOUNT, type AccountCap, type AccountInfo, type Attachment, type FolderGroup, type Project, type BackdropConfig, type BackdropImage, type BrowserAnswer, type Effort, type ProviderId, type QueuedMessage, type SessionMeta, type SessionOptions, type SwitchDue } from '@shared/protocol';
 import { DEFAULT_BACKDROP, normalizeBackdrop } from '@shared/backdrop';
-import { defaultLevel } from '@shared/effort';
+import { defaultLevel, persistentOffered } from '@shared/effort';
 import { findModel } from '@/lib/models';
 import { bridge } from '@/lib/bridge';
 import { mayCall } from '@/lib/remote';
@@ -218,6 +218,8 @@ export interface NewSessionChoice {
   accountId?: string;
   /** Claude Code: start with ultracode on. */
   ultracode?: boolean;
+  /** Start Persistent, where the model offers it (`ModelInfo.persistent`). */
+  persistent?: boolean;
   /** A chat without a folder: the bridge makes its folder, named after `text` (the first message). */
   chat?: { text?: string };
   /** Answer at once, without waiting for the agent to start (a first send from home). */
@@ -317,7 +319,15 @@ export function homeChoice(): NewSessionChoice | null {
   // the chat starts with what was on the bar (the bridge gives it the same when it knows the model).
   const effort = ui.homeEffort[provider] ?? settings.defaultEfforts[provider] ?? defaultLevel(findModel((caps ?? offered ?? undefined)?.models ?? [], model)?.efforts);
   const ultracode = ui.homeUltracode && ultraOffered(provider, offered ?? undefined) ? true : undefined;
-  return { provider, cwd: ui.homeCwd, model, mode, effort, accountId, ...(ultracode ? { ultracode } : {}), ...(ui.homeChat ? { chat: {} } : {}) };
+  // Persistent: home's choice for the agent, where the model the chat starts on offers it.
+  const persistent = ui.homePersistent?.[provider] && persistentOffered(findModel((caps ?? offered ?? undefined)?.models ?? [], model)) ? true : undefined;
+  return { provider, cwd: ui.homeCwd, model, mode, effort, accountId, ...(ultracode ? { ultracode } : {}), ...(persistent ? { persistent } : {}), ...(ui.homeChat ? { chat: {} } : {}) };
+}
+
+/** The home composer's Persistent choice for an agent (sent with the next new chat whose model offers it). */
+export function setHomePersistent(provider: ProviderId, on: boolean) {
+  const s = useStore.getState();
+  s.setUi({ homePersistent: { ...s.ui.homePersistent, [provider]: on || undefined } });
 }
 
 /** The home composer's ultracode choice (sent with the next new session where the agent offers it). */
@@ -465,6 +475,13 @@ export const setModel = (sessionId: string, model: string) => bridge.call('sessi
 /** Claude Code ultracode on or off for a session (where `caps.features.ultracode`). */
 export const setUltracode = (sessionId: string, on: boolean): Promise<{ ok: boolean }> =>
   bridge.call('session.setUltracode', { sessionId, on }).catch((err) => {
+    fail(err);
+    return { ok: false };
+  });
+
+/** Persistent on or off for a chat (where its model offers it, shared/effort.ts `persistentOffered`). */
+export const setPersistent = (sessionId: string, on: boolean): Promise<{ ok: boolean }> =>
+  bridge.call('session.setPersistent', { sessionId, on }).catch((err) => {
     fail(err);
     return { ok: false };
   });
@@ -876,6 +893,12 @@ export const checkForUpdate = () =>
     setUpdate(state);
     if (state.status === 'idle') useStore.getState().toast('Sable is up to date', 'success');
     else if (state.status === 'error') useStore.getState().toast(state.error || 'The check failed', 'error');
+  }).catch(fail);
+/** "Check now" for an agent's CLI (Settings › About): npm's latest, fetched as Sable's own copy when it is newer. */
+export const runAgentUpdate = (provider: ProviderId) =>
+  bridge.call('agentUpdate.run', { provider }).then((state) => {
+    useStore.setState((s) => ({ agentUpdates: { ...s.agentUpdates, [provider]: state } }));
+    if (state.status === 'idle' && state.current) useStore.getState().toast(`Codex ${state.current} is the newest`, 'success');
   }).catch(fail);
 /** Installs the downloaded release and restarts Sable (while agents work: once they are done). */
 export const installUpdate = () => bridge.call('update.install', {}).then(setUpdate).catch(fail);

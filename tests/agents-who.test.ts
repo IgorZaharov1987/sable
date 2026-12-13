@@ -51,7 +51,7 @@ describe('a row’s model by name, with its version', () => {
     expect(agentModelName(agent('a', { model: 'claude-haiku-4-5-20251001' }), MODELS)).toBe('Haiku 4.5');
     expect(agentModelName(agent('a', { model: 'sonnet' }), MODELS)).toBe('Sonnet 5');
     expect(agentModelName(agent('a', { model: 'default' }), MODELS)).toBe('Opus 5.5');
-    expect(agentModelName(agent('a', { model: 'gpt-6.2-astra' }))).toBe('GPT-6.2-Astra');
+    expect(agentModelName(agent('a', { model: 'gpt-6.2-astra' }))).toBe('GPT-6.2 Astra');
   });
 
   it('says the family alone while the agent’s list is not known, and nothing when no model is known', () => {

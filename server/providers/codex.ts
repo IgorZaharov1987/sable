@@ -43,6 +43,7 @@ import { limitsAfterTurn } from '../core/limit-refresh';
 import { pinnedProfile } from '../core/pinned-prompt';
 import { codexPlan } from './plans';
 import { windowForModel } from '../../shared/limit-windows';
+import { effortSent, PERSISTENT_EFFORT } from '../../shared/effort';
 import { agentOrigin, chatReplyInstruction, CONCISE_REPLIES_PROMPT, selfControlInstruction, selfToolsFor, STEER_FIRST_BLOCK } from '../../shared/protocol';
 import { WIDGET_DESCRIPTION, WIDGET_FENCE_HINT, WIDGET_INPUT_SCHEMA, WIDGET_TOOL, dynamicToolAnswer, widgetsEnabled } from './widget-tool';
 import { BROWSER_CORE, BROWSER_DESCRIPTIONS, BROWSER_HINT, BROWSER_INPUT_SCHEMAS, BROWSER_OPS, BROWSER_TOOLS, browserDynamicAnswer, browserOp, browserTabEnabled, SABLE_BROWSER_NAMESPACE } from './browser-tool';
@@ -394,6 +395,36 @@ export class CodexProvider implements Provider {
     this.stopping = rpc;
     this.closingRpc = rpc.close(undefined, 'idle').finally(() => { this.closingRpc = undefined; });
     void this.closingRpc.catch(() => {});
+  }
+
+  /** The CLI's version is read again (after an update). */
+  forgetVersion() {
+    this.versionCache = undefined;
+  }
+
+  /** The CLI's version as `codex --version` says it (kept until `forgetVersion`); starts no app-server. */
+  async cliVersion(): Promise<string | undefined> {
+    return (await this.version(true)).version;
+  }
+
+  /** Whether this account has a Codex process now (an update's new binary reaches it only when it starts again). */
+  hasProcess(): boolean {
+    return !!this.rpc?.alive || !!this.starting;
+  }
+
+  /**
+   * `--version` of another Codex binary (services/agent-updates.ts: the person's own CLI, a fresh copy of
+   * Sable's), through this account's start gate as every launch of the CLI is. Undefined when it does
+   * not answer with a version within 15 s.
+   */
+  runVersion(cmd: { file: string; args: string[]; shell: boolean; env: NodeJS.ProcessEnv }): Promise<string | undefined> {
+    const key = gateKey(this.id, this.configHome());
+    return authGate.run(key, () => new Promise<string | undefined>((resolve) => {
+      execFile(cmd.file, cmd.args, { shell: cmd.shell, windowsHide: true, timeout: 15_000, env: cmd.env }, (err, stdout) => {
+        const m = `${stdout ?? ''}`.match(/(\d+\.\d+\.\d+[\w.-]*)/);
+        resolve(m?.[1]);
+      });
+    }), this.scope('version'));
   }
 
   /** Called by a session when it closes: the last one lets the app-server go soon. */
@@ -1430,6 +1461,8 @@ class CodexSession implements ProviderSession {
       // A thread opened again keeps the effort it ran at; a new one with none chosen is given the
       // default level (High) by the bridge, never Codex's own default (shared/effort.ts).
       effort: rt.meta.effort ?? (resumed ? toEffort(resp.reasoningEffort ?? resp.thread.reasoningEffort) : undefined),
+      // A thread another Codex client left on Persistent, opened here with nothing chosen: it stays Persistent.
+      ...(resumed && rt.meta.effort === undefined && rt.meta.persistent === undefined && (resp.reasoningEffort ?? resp.thread.reasoningEffort) === PERSISTENT_EFFORT ? { persistent: true } : {}),
     });
     const epoch = this.loadEpoch;
     const capsReady = this.provider.caps(rt.meta.cwd).then(caps => {
@@ -1665,12 +1698,10 @@ class CodexSession implements ProviderSession {
     this.policyDirty = true;
   }
 
+  /** The effort the next turn carries: `persistent` while Persistent is on (shared/effort.ts), else the chosen level. */
   private effortFor(): string | undefined {
-    const e = this.rt.meta.effort;
-    if (!e) return undefined;
     const m = this.rt.caps?.models.find((x) => x.id === this.rt.meta.model);
-    if (m?.efforts && !m.efforts.includes(e)) return undefined;
-    return e;
+    return effortSent(this.rt.meta.persistent, this.rt.meta.effort, m);
   }
 
   /**

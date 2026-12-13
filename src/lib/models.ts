@@ -1,4 +1,5 @@
 import type { Effort, ModelInfo, ProviderId } from '@shared/protocol';
+import { gptName } from '@shared/model-name';
 
 // ───────────────────────── reasoning effort ─────────────────────────
 
@@ -37,6 +38,9 @@ export const isUltraEffort = (e: Effort | undefined) => e === 'ultra';
 const VERSION = /\d+(?:\.\d+)*/;
 /** "Opus 5.5" or "GPT-6.1 Terra": up to three words with a version number in them, nothing else. */
 const VERSIONED_NAME = /^[A-Za-z][\w-]*(?:[ -][\w.-]*\w){0,2}$/;
+
+/** GPT names in one family ("GPT-6.3-Astra" → "GPT-6.3 Astra"; shared/model-name.ts). */
+export { gptName };
 
 /** The key a model's visibility override is stored under in `AppSettings.modelVisibility`. */
 export const visibilityKey = (provider: ProviderId, modelId: string) => `${provider}:${modelId}`;
@@ -82,7 +86,7 @@ export function modelName(m: ModelInfo | undefined, models?: readonly ModelInfo[
   const named = namedIn(m.description) ?? resolvedName(m);
   const own = named && (aliasTarget(m) || named.toLowerCase().startsWith(m.name.toLowerCase())) ? named : m.name;
   // A bare family ("Opus", "Fable") reads as the newest of that family the list names, once it is known.
-  return VERSION.test(own) ? own : (newestOfFamilyNamed(own, models, m.id) ?? own);
+  return gptName(VERSION.test(own) ? own : (newestOfFamilyNamed(own, models, m.id) ?? own));
 }
 
 /**
@@ -109,7 +113,7 @@ function newestOfFamilyNamed(name: string, models: readonly ModelInfo[] | undefi
 /**
  * What to call a model known only by its id (a session's model, the id a context report
  * names): the listed model's name when the agent lists it, otherwise the id made readable
- * ("claude-opus-5-5-20261101" → "Opus 5.5", "gpt-6.1-sol" → "GPT-6.1-Sol").
+ * ("claude-opus-5-5-20261101" → "Opus 5.5", "gpt-6.1-sol" → "GPT-6.1 Sol").
  */
 export function modelNameById(id: string | undefined, models: ModelInfo[] | undefined): string | undefined {
   if (!id) return undefined;
@@ -122,7 +126,7 @@ export function modelNameById(id: string | undefined, models: ModelInfo[] | unde
   }
   const readable = readableId(id);
   // A bare family id ("opus", "fable[1m]"): the newest of that family the list names, else the family alone.
-  return VERSION.test(readable) ? readable : (newestOfFamilyNamed(readable, models) ?? readable);
+  return gptName(VERSION.test(readable) ? readable : (newestOfFamilyNamed(readable, models) ?? readable));
 }
 
 /** An id made readable: "claude-opus-5-5-20261101" → "Opus 5.5", "gpt-6.1-sol" → "GPT-6.1-Sol". */

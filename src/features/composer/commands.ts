@@ -28,6 +28,8 @@ export interface CommandCtx {
   openEffort: () => void;
   /** Switches between standard and the fastest speed the model offers; absent when it offers none. */
   toggleSpeed?: () => void;
+  /** Switches Persistent on or off; absent when the model does not offer it (shared/effort.ts `persistentOffered`). */
+  togglePersistent?: () => void;
 }
 
 export interface AppCommand {
@@ -85,6 +87,11 @@ const BUILT_IN: AppCommand[] = [
     name: 'fast',
     description: 'Switch the fastest speed on or off',
     run: (c) => (c.toggleSpeed ? c.toggleSpeed() : useStore.getState().toast('This model has one speed')),
+  },
+  {
+    name: 'persistent',
+    description: 'Keep working on a long task, Persistent on or off',
+    run: (c) => (c.togglePersistent ? c.togglePersistent() : useStore.getState().toast('This model does not run Persistent')),
   },
   { name: 'mode', description: 'Choose how much the agent may do without asking', run: (c) => c.openMode() },
   { name: 'resume', description: 'Resume an earlier conversation', run: () => ui()({ historyOpen: true }) },
@@ -179,7 +186,7 @@ syncPrompts();
 subscribePrompts(syncPrompts);
 
 /** Sable's own commands a paired browser runs (the rest open what stays on the desktop: settings, history, the terminal, lanes). */
-const IN_BROWSER = new Set(['new', 'model', 'effort', 'fast', 'mode', 'context', 'diff', 'rename', 'stop', 'copy', 'help']);
+const IN_BROWSER = new Set(['new', 'model', 'effort', 'fast', 'persistent', 'mode', 'context', 'diff', 'rename', 'stop', 'copy', 'help']);
 /** Whether a command is offered here: all in the desktop window (src/lib/remote.ts). */
 const offered = (c: AppCommand) => !isRemote() || (!c.prompt && IN_BROWSER.has(c.name));
 

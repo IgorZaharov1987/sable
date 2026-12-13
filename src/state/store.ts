@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   UpdateState,
+  AgentUpdate,
   FolderGroup,
   AppSettings,
   BackdropConfig,
@@ -137,6 +138,8 @@ interface Ui {
   homeAccount: Partial<Record<ProviderId, string>>;
   /** Start the next Claude Code session with ultracode on (only where `caps.features.ultracode`). */
   homeUltracode?: boolean;
+  /** Start the next chat of each agent Persistent (only where its model offers it, `ModelInfo.persistent`). */
+  homePersistent?: Partial<Record<ProviderId, true>>;
   /** The triage deck (every waiting permission and question across sessions) is open. Not persisted. */
   triageOpen?: boolean;
   /** The race view (features/race) shows this race while no session is open. Not persisted. */
@@ -165,6 +168,8 @@ export interface Store {
   worktreesDefault: string;
   /** Updates of the desktop app; absent where Sable cannot update itself. */
   update?: UpdateState;
+  /** The agents' CLIs kept current (Settings › About; services/agent-updates.ts). */
+  agentUpdates?: Partial<Record<ProviderId, AgentUpdate>>;
   settings: AppSettings;
   /** The backdrop config while a change is on its way to the bridge (Settings sliders); null otherwise. */
   backdropLive: BackdropConfig | null;
@@ -307,9 +312,9 @@ export const useStore = create<Store>((set, get) => ({
       return { ui };
     });
     if (patch.homeProvider) homeChosen = true;
-    const { activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode } = get().ui;
+    const { activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode, homePersistent } = get().ui;
     try {
-      localStorage.setItem(UI_KEY, JSON.stringify({ activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider: homeChosen ? homeProvider : undefined, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode }));
+      localStorage.setItem(UI_KEY, JSON.stringify({ activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider: homeChosen ? homeProvider : undefined, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode, homePersistent }));
     } catch {
       /* private mode */
     }
@@ -946,6 +951,9 @@ export function applyEvent(e: BridgeEvent) {
     case 'update.state':
       useStore.setState({ update: e.state });
       return;
+    case 'agentUpdate.state':
+      useStore.setState((s) => ({ agentUpdates: { ...s.agentUpdates, [e.state.provider]: e.state } }));
+      return;
     default:
       return;
   }
@@ -997,6 +1005,7 @@ async function hello() {
       chatsDefault: app.chatsDefault ?? '',
       worktreesDefault: app.worktreesDefault ?? '',
       update: app.update,
+      ...(app.agentUpdates ? { agentUpdates: Object.fromEntries(app.agentUpdates.map((u) => [u.provider, u])) } : {}),
       settings: app.settings,
       sessions,
       // Older bridges send no list: what this window already holds stays.

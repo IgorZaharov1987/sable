@@ -144,5 +144,5 @@ export const UltraEdge = memo(function UltraEdge({ on, card }: { on: boolean; ca
 
 /** Where the beat starts: ultracode's chip when it is on, else the phrase, else the pane. */
 function beatFrom(card: HTMLElement | null): Element | null {
-  return card?.querySelector('.ux[data-on]') ?? card?.querySelector('.ph') ?? card;
+  return card?.querySelector('.ux:not(.pz)[data-on]') ?? card?.querySelector('.ph') ?? card;
 }

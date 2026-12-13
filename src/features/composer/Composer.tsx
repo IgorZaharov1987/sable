@@ -13,7 +13,8 @@ import { holdFlights, launchFlight } from './flight';
 import { launchKey } from './launch';
 import { fieldBeat } from '@/art/events';
 import { searchFiles, type FileHit } from '@/lib/workspace';
-import { homeChoice, interrupt, sendMessage, setHomeUltracode, setUltracode, startFromHome } from '@/state/actions';
+import { homeChoice, interrupt, sendMessage, setHomePersistent, setHomeUltracode, setPersistent, setUltracode, startFromHome } from '@/state/actions';
+import { persistentOffered } from '@shared/effort';
 import { useHotkey } from '@/state/hooks';
 import { useStore } from '@/state/store';
 import { Kbd, Tip } from '@/ui';
@@ -32,7 +33,7 @@ import { HomeChips, ModeMenu, openComposerMenu, useHomeSignedOut, useMenuPlace }
 import { CoveSkin } from './Cove';
 import { PROVIDER_NAME } from '@/art/Logo';
 import { ModelEffort, type PhraseHandle } from './Phrase';
-import { altGraph, levelChord, opensPanel, ultraChord, ultraOffered as offersUltra } from './effort-track';
+import { altGraph, levelChord, opensPanel, persistentChord, ultraChord, ultraOffered as offersUltra } from './effort-track';
 import { Highlight } from './Highlight';
 import { NO_QUEUE, QueueTray, expectQueued, takeBackRow } from './QueueTray';
 import { UntilStrip } from './UntilStrip';
@@ -46,6 +47,7 @@ import { enterAction, sendKeys } from './enter-keys';
 import { SuggestMenu } from './SuggestMenu';
 import { modelCommand } from './model-command';
 import { UltraChip, UltraEdge } from './Ultracode';
+import { PersistentChip } from './Persistent';
 import { keepBar, rollBar } from './bar-roll';
 import './composer.css';
 
@@ -253,6 +255,7 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
   const cwd = useStore((s) => (sessionId ? (s.sessions[sessionId]?.cwd ?? null) : s.ui.homeChat ? null : s.ui.homeCwd));
   const queue = useStore((s) => (sessionId ? (s.data[sessionId]?.queue ?? NO_QUEUE) : NO_QUEUE));
   const storedUltra = useStore((s) => (sessionId ? !!s.sessions[sessionId]?.ultracode : !!s.ui.homeUltracode));
+  const storedPersistent = useStore((s) => (sessionId ? !!s.sessions[sessionId]?.persistent : !!s.ui.homePersistent?.[s.ui.homeProvider]));
   const toast = useStore((s) => s.toast);
   const choice = useChoice(sessionId);
   const caps = choice.caps;
@@ -299,6 +302,9 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
   // the bridge answers that request (restore.ts `UltraPick`), or the session says anything else.
   const [ultraPick, setUltraPick] = useState<UltraPick | null>(null);
   const ultraSeq = useRef(0);
+  // Persistent as just switched here, the same way (restore.ts `UltraPick`, `shownUltra`).
+  const [persistPick, setPersistPick] = useState<UltraPick | null>(null);
+  const persistSeq = useRef(0);
   const searchSeq = useRef(0);
 
   const busy = status === 'running' || status === 'awaiting' || status === 'starting';
@@ -338,6 +344,25 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
   const ultra = ultraOffered && shownUltra(storedUltra, ultraPick?.session === sessionId ? ultraPick : null);
   // "Ultra" is one look across agents: ultracode on (a mode), or an Ultra level (an effort).
   const ultraLook = ultra || isUltraEffort(choice.effort);
+  // Persistent: offered where the chat's model lists it (shared/effort.ts, one rule with the bridge);
+  // a pick belongs to the model it was made on, so a change of model, agent or account forgets it.
+  const persistOn = persistentOffered(choice.model);
+  const persistKey = `${choice.provider}|${choice.accountId ?? ''}|${choice.modelId ?? ''}`;
+  const persistKeyWas = useRef(persistKey);
+  if (persistKeyWas.current !== persistKey) {
+    persistKeyWas.current = persistKey;
+    if (persistPick) setPersistPick(null);
+  }
+  const persistent = persistOn && shownUltra(storedPersistent, persistPick?.session === sessionId ? persistPick : null);
+  const togglePersistent = useCallback(
+    (on: boolean) => {
+      if (!sessionId) return setHomePersistent(choice.provider, on);
+      const seq = ++persistSeq.current;
+      setPersistPick({ on, over: !on, seq, session: sessionId });
+      void setPersistent(sessionId, on).then(() => setPersistPick((p) => ultraAnswered(p, seq)));
+    },
+    [sessionId, choice.provider],
+  );
   const images = !!caps?.features.images;
   // Home, with an agent that is not signed in: the placeholder says so (the chip below opens Accounts).
   const signedOut = useHomeSignedOut() && variant === 'home';
@@ -556,8 +581,9 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
             } else setSpeed(next);
           }
         : undefined,
+      togglePersistent: persistOn ? () => togglePersistent(!persistent) : undefined,
     }),
-    [sessionId, speedModel, speed, speeds, setSpeed, choice],
+    [sessionId, speedModel, speed, speeds, setSpeed, choice, persistOn, persistent, togglePersistent],
   );
 
   const accept = (row: SuggestRow | undefined) => {
@@ -1055,6 +1081,12 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
           if (!e.repeat) toggleUltra(!ultra);
           return;
         }
+        // Alt+P anywhere in the composer switches Persistent where the model offers it; a held key switches once.
+        if (persistOn && persistentChord(e, MAC)) {
+          e.preventDefault();
+          if (!e.repeat) togglePersistent(!persistent);
+          return;
+        }
         // Ctrl+. anywhere in the composer (the field, a chip, the panel) opens the model and effort panel, or closes it.
         if (!opensPanel(e, MAC) || !phrase.current) return;
         e.preventDefault();
@@ -1175,7 +1207,9 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
             <div className="cmp-agent" inert={shell || undefined}>
               {/* Ultracode: a switch of its own beside the phrase, at any level. */}
               {ultraOffered && <UltraChip on={ultra} onToggle={toggleUltra} late={!firstRender.current} />}
-              <ModelEffort ref={phrase} choice={choice} side={popSide} onClosed={focus} ultraOffered={ultraOffered} />
+              {/* Persistent: a mode of the model, nearest the phrase; while on, the effort is fixed. */}
+              {persistOn && <PersistentChip on={persistent} onToggle={togglePersistent} late={!firstRender.current} />}
+              <ModelEffort ref={phrase} choice={choice} side={popSide} onClosed={focus} ultraOffered={ultraOffered} persistent={persistOn ? { on: persistent, set: togglePersistent } : undefined} />
             </div>
           </div>
         </div>

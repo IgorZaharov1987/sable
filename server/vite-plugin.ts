@@ -15,6 +15,9 @@ export function bridgePlugin(): Plugin {
         const { customOf } = await import('./services/custom');
         const bridge = attachBridge(server.httpServer as any);
         server.httpServer.once('close', () => bridge.dispose());
+        // The agents' CLIs: a dev bridge never installs anything (`unsupported`), Settings › About still lists them.
+        const { registerAgentUpdates } = await import('./services/agent-updates');
+        registerAgentUpdates(bridge.app, { supported: false });
         // The person's stylesheet (Customize Sable), served as the desktop app serves it.
         const custom = customOf(bridge.app);
         server.middlewares.use((req, res, next) => {

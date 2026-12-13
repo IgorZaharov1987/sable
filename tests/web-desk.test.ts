@@ -50,7 +50,7 @@ describe('the desk table', () => {
   it('allows only what the plan names, and never the machine, sign-in or settings', () => {
     const allowed = Object.entries(WEB_DESK).filter(([, d]) => d.allow).map(([m]) => m).sort();
     expect(allowed).toEqual(['app.hello', 'git.diff', 'git.status', 'permission.respond', 'provider.caps', 'provider.limits', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.resume', 'queue.sendNow', 'queue.take', 'queue.update',
-      'search.messages', 'seen.mark', 'seen.state', 'session.context', 'session.create', 'session.fork', 'session.interrupt', 'session.item', 'session.markdown', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
+      'search.messages', 'seen.mark', 'seen.state', 'session.context', 'session.create', 'session.fork', 'session.interrupt', 'session.item', 'session.markdown', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel', 'session.setPersistent',
       'session.setSpeed', 'session.setSwitchDue', 'session.setUltracode', 'session.snapshot', 'session.steerNow', 'session.stopAgent', 'session.stopAgents', 'session.submission', 'session.switchAccount', 'session.update', 'turn.check', 'turn.checkStop', 'usage.limits']);
     // Besides the table: the phone's own file methods for the Files tab (web-desk.ts DESK_PHONE), and nothing else.
     expect(remoteCaps().methods).toEqual([...allowed, 'phone.fileChunk', 'phone.fileEnd', 'phone.fileStart'].sort());

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { endsWithSteerNote, nativePersonalPrompt, nativePersonalWords, isUntilFailure, UNTIL_INPUT_END } from '../../shared/synthetic';
 import { speedFor } from '../../shared/speed';
+import { PERSISTENT_EFFORT } from '../../shared/effort';
 import { STANDARD_SPEED, STEER_FIRST_BLOCK } from '../../shared/protocol';
 import type {
   Attachment,
@@ -116,6 +117,9 @@ export function toEffort(e: string | null | undefined): Effort | undefined {
   return e && (EFFORTS as string[]).includes(e) ? (e as Effort) : undefined;
 }
 
+/** Codex lists Persistent among a model's reasoning efforts (CLI 0.177.3 and later): it is a mode, not a level (`ModelInfo.persistent`). */
+export const listsPersistent = (m: Pick<Model, 'supportedReasoningEfforts'>) => (m.supportedReasoningEfforts ?? []).some((o) => o?.reasoningEffort === PERSISTENT_EFFORT);
+
 export function mapModel(m: Model): ModelInfo {
   const efforts = (m.supportedReasoningEfforts ?? []).map((o) => toEffort(o.reasoningEffort)).filter((e): e is Effort => !!e);
   const speeds = codexSpeeds(m);
@@ -130,6 +134,7 @@ export function mapModel(m: Model): ModelInfo {
     // Codex's own picker: not hidden, and not superseded by a newer model it points to.
     picker: !m.hidden && !m.upgrade,
     ...(speeds.length ? { speeds } : {}),
+    ...(listsPersistent(m) ? { persistent: true as const } : {}),
   };
 }
 

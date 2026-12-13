@@ -161,6 +161,12 @@ export interface ModelInfo {
   group?: string;
   /** Speeds beyond standard the agent can run this model at (Claude Code's fast mode, Codex's service tiers). */
   speeds?: SpeedInfo[];
+  /**
+   * The model can run Persistent (Codex's `persistent` reasoning effort: it keeps working on one task for
+   * hours). A mode, not a level: kept out of `efforts`, switched per chat (`SessionMeta.persistent`), and
+   * while it is on it replaces the level (shared/effort.ts `effortSent`).
+   */
+  persistent?: true;
 }
 
 /** A speed beyond standard. Ids are the agent's own (Claude Code: `fast`; Codex: its service tier ids). */
@@ -549,6 +555,12 @@ export interface SessionMeta {
   chat?: boolean;
   /** Claude Code ultracode is on for this session (see `Capabilities.features.ultracode`). */
   ultracode?: boolean;
+  /**
+   * Persistent is on for this chat (`ModelInfo.persistent`, `session.setPersistent`): its agent gets the
+   * effort `persistent` in place of the level, which stays as chosen meanwhile. Absent: off. Turned off by
+   * a model, agent or account change whose model does not offer it.
+   */
+  persistent?: boolean;
   status: SessionStatus;
   createdAt: number;
   updatedAt: number;
@@ -1990,6 +2002,8 @@ export interface AppSettings {
   moveContext?: 'summary' | 'whole';
   /** Per account (`${provider}:${accountId}`): carry on with credits or extra usage at a limit, before the next account. Absent means off. */
   creditsAtLimit?: Record<string, boolean>;
+  /** Keep Codex up to date by itself (server/services/agent-updates.ts: Sable's own copy of a newer Codex, in the desktop app). Absent means on. */
+  updateAgents?: boolean;
   /** A notification when a window of an account at its limit resets. Absent means off. */
   notifyLimitReset?: boolean;
   /**
@@ -2190,6 +2204,8 @@ export interface AppState {
   prompts?: PendingPrompts;
   /** Updates of the desktop app (absent in older bridges and where Sable cannot update itself). */
   update?: UpdateState;
+  /** The agents' CLIs kept current (absent in older bridges). */
+  agentUpdates?: AgentUpdate[];
 }
 
 /**
@@ -2226,6 +2242,29 @@ export interface UpdateState {
   error?: string;
   /** When the releases were last asked (ms). */
   checkedAt?: number;
+}
+
+/**
+ * An agent's CLI kept current (server/services/agent-updates.ts; Codex only so far: Claude Code updates
+ * itself). Sable keeps its own copy of a newer Codex in its data folder and starts new Codex processes
+ * from the newest verified binary; nothing of the person's install is touched. `unsupported`: a dev or
+ * standalone bridge, which never fetches anything.
+ */
+export interface AgentUpdate {
+  provider: ProviderId;
+  status: 'unsupported' | 'idle' | 'checking' | 'getting' | 'error';
+  /** The version new processes start with. */
+  current?: string;
+  /** Where that version comes from: Sable's own copy, or the person's own install. */
+  source?: 'own' | 'global';
+  /** The version being fetched (`getting`) or that could not be fetched (`error`). */
+  latest?: string;
+  /** Why the last fetch failed, in a plain sentence. */
+  error?: string;
+  /** When npm was last asked (ms). */
+  checkedAt?: number;
+  /** When it tries again by itself after a failure (ms). */
+  retryAt?: number;
 }
 
 /** The prompts open across all sessions (the triage deck); later changes arrive as `permission.*` / `question.*` events. */
@@ -2277,6 +2316,7 @@ export type BridgeEvent =
   | { type: 'term.data'; termId: string; data: string; stream: 'out' | 'err' }
   | { type: 'term.exit'; termId: string; code: number | null }
   | { type: 'toast'; level: 'info' | 'success' | 'error'; text: string }
+  | { type: 'agentUpdate.state'; state: AgentUpdate }
   /** The agent's browser tool needs the session's Browser tab: answer with `browser.respond`. */
   | { type: 'browser.request'; request: BrowserRequest }
   /** Devices changed in a way the bridge saw (an emulator started, booted, stopped or failed). */
@@ -3090,6 +3130,8 @@ export interface RpcMethods {
   'session.create': {
     params: {
       provider: ProviderId; cwd: string; model?: string; effort?: Effort; mode?: string; resume?: string; title?: string; accountId?: string; options?: SessionOptions; ultracode?: boolean; speed?: string;
+      /** Persistent from the start, where the chat's model offers it (`ModelInfo.persistent`). */
+      persistent?: boolean;
       /** "Continue in the other agent": a Sable session (any agent) whose conversation the new one starts from, as a compact handover sent ahead of the first message. The original is left as it is. */
       handoverFrom?: string;
       /**
@@ -3172,6 +3214,10 @@ export interface RpcMethods {
   'session.setSpeed': { params: { sessionId: string; speed: string }; result: { ok: boolean; speed: string } };
   /** Claude Code ultracode on or off: applied live to a running agent, and at every later start. */
   'session.setUltracode': { params: { sessionId: string; on: boolean }; result: { ok: boolean } };
+  /** Persistent on or off (`SessionMeta.persistent`): refused where the chat's model does not offer it; the agent takes it with the next message. */
+  'session.setPersistent': { params: { sessionId: string; on: boolean }; result: { ok: boolean } };
+  /** "Check now" in Settings › About: asks npm for the agent's latest CLI and fetches Sable's own copy of it when it is newer. */
+  'agentUpdate.run': { params: { provider: ProviderId }; result: AgentUpdate };
   'session.rename': { params: { sessionId: string; title: string }; result: { ok: boolean } };
   'session.update': { params: { sessionId: string; patch: Pick<Partial<SessionMeta>, 'pinned' | 'archived' | 'unread' | 'muted'> }; result: { ok: boolean } };
   'session.close': { params: { sessionId: string; remove?: boolean }; result: { ok: boolean } };
