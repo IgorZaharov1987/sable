@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CALM_KNEE, CALM_SLOPE, DONE_TROUGH, Field, FOOT_FALL, FOOT_KEEP, footEdge, groundBand, pictureCalm } from '../src/art/field';
+import { DONE_TROUGH, Field, FOOT_FALL, FOOT_KEEP, footEdge, groundBand } from '../src/art/field';
 
 /**
  * Desk round 18 (`cook/briefs/desk-r18.md`, the r31 critic): no capsule of ink over the dock, the band falling off
- * before the stage's foot, a picture's bright horizon calmed behind the column only, one form for a checkpoint's line.
+ * before the stage's foot, a picture's bright horizon calmed behind the column only (gone since C3: one even picture),
+ * one form for a checkpoint's line.
  */
 const read = (p: string) => readFileSync(p, 'utf8');
 const rule = (css: string, sel: string) => {
@@ -71,29 +72,12 @@ describe('the band falls off before the stage’s foot', () => {
   });
 });
 
-describe('a chat’s picture is calmed behind the column only', () => {
-  it('keeps what is under the knee and slows what is over it', () => {
-    expect(pictureCalm(0.1)).toBe(0.1);
-    expect(pictureCalm(CALM_KNEE)).toBe(CALM_KNEE);
-    expect(pictureCalm(0.7)).toBeCloseTo(CALM_KNEE + (0.7 - CALM_KNEE) * CALM_SLOPE, 9);
-    expect(pictureCalm(0.7)).toBeLessThan(0.3);
-    // Monotonic: a brighter part is never darker than a dimmer one.
-    expect(pictureCalm(0.9)).toBeGreaterThan(pictureCalm(0.6));
-  });
-
-  it('is nowhere without a picture or a column (home, a pattern): the margins and home are as before', () => {
-    const look = { variant: 'streaks', palette: 'forest', focus: [0.5, 0.5], gain: 1.6, speed: 0, seed: 3.7, full: true, react: 0, column: [392 / 900, 110 / 900, 0.82, 180 / 900, 0.18] } as never;
-    const f = new Field(look);
-    f.step(look, 0, 1.6);
-    expect(f.calmAt(0.8, 0.5)).toBe(0);
+describe('a chat’s picture is calmed nowhere (C3, 13 Dec: one even picture across the stage)', () => {
+  it('has no knee behind the text: what stood behind the column is the picture as beside it', () => {
     const src = read('src/art/field.ts');
-    // Where it applies: behind the text (from CALM_FROM of the column's hold), not in the foot, not in the bloom.
-    expect(src).toContain('let w = sstep(CALM_FROM, CALM_WHOLE, 1 - this.columnAt(px));');
-    expect(src).toContain('w *= 1 - this.footAt(py);');
-    expect(src).toContain('if (!(this.sides > 0) || this.colD <= 0 || !this.px) return 0;');
-    // The picture's own colour is scaled as a whole (its hue kept), for Soft and Dither alike (Field.pictureAt).
-    expect(src).toContain('const calm = this.calmAt(px, py);');
-    expect(src).toContain('const f = 1 - calm * (1 - pictureCalm(l) / l);');
+    expect(src).not.toContain('calmAt(');
+    expect(src).not.toContain('pictureCalm');
+    expect(src).not.toContain('CALM_KNEE');
   });
 });
 

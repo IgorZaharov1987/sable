@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asciiLayout, Field, fieldLayout, halftoneLayout, IMAGE_DOT_FLOOR, IMAGE_LEVELS, makeRenderer, type Look } from '../src/art/field';
-import { groundColumn, READING_COLUMN } from '../src/art/ground';
+import { GROUND_IMAGE_DITHER, GROUND_IMAGE_TONE } from '../src/art/ground';
 
 /**
  * Two of the owner's reports of 7 Dec, as behaviour.
@@ -14,10 +14,9 @@ import { groundColumn, READING_COLUMN } from '../src/art/ground';
  *   pattern of a few levels, and the cells beside it differ by a visible step.
  *
  * And what that fix left: in a chat the dithered flank stopped on a hard vertical seam where the column's tone
- * began (the levels rose from 8 to 32 across the feather, and dark light at a few levels is a sparse binary
- * dither, so its grain fell in a couple of columns), and the darkest light was lone lit cells far apart. The
- * dither now fades into the tone across the feather and in the darkest light, and the light drawn stays the
- * light asked for.
+ * began, and the darkest light was lone lit cells far apart. Since C3 (13 Dec) a chat's picture has no column:
+ * it is one even picture, dithered behind the text as beside it; the dither fades into tone in the darkest
+ * light, and the light drawn stays the light asked for.
  */
 
 describe('every texture covers its box', () => {
@@ -97,13 +96,11 @@ describe('a picture in the Dither style is dithered', () => {
   let drawn: Field | null = null;
   /**
    * Draws a picture through the real renderer of `texture` and returns the frame's cells (RGBA) and size. In a chat
-   * the column is the app's own for a window `W` wide (the stage is the window less the sidebar and its margin):
-   * the reading column with its air, and the feather that stage's flank gets (40 px at 1280, 190 at 1920).
+   * the picture is one even light edge to edge (`Look.even`), with no column.
    */
   /** What the last `draw` did to the canvas the page shows: its size, and how the cells were drawn onto it. */
   let shown: { width: number; height: number; blits: { smooth: boolean; args: number[] }[] } = { width: 0, height: 0, blits: [] };
-  const draw = (column: boolean, W = 1440, H = 900, dpr = 1, cell = 6, image = true) => {
-    const col = groundColumn(READING_COLUMN, true, false, W - 293);
+  const draw = (chat: boolean, W = 1440, H = 900, dpr = 1, cell = 6, image = true, extra: Partial<Look> = {}) => {
     frame = null;
     const blits: { smooth: boolean; args: number[] }[] = [];
     const ctx = {
@@ -127,7 +124,8 @@ describe('a picture in the Dither style is dithered', () => {
       react: 0,
       spot: null,
       imageColour: true,
-      ...(column ? { column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]] as [number, number, number, number, number] } : null),
+      ...(chat ? { even: true } : null),
+      ...extra,
     };
     const field = new Field(look);
     if (image) field.setImage({ width: 1600, height: 900 } as unknown as CanvasImageSource & { width: number; height: number });
@@ -178,14 +176,15 @@ describe('a picture in the Dither style is dithered', () => {
     expect(t.steps).toBeGreaterThan(0.15);
   });
 
-  it('in a chat: dithered beside the column, tone behind the text', () => {
+  it('in a chat: one even picture, dithered behind the text as beside it (C3: no column of tone)', () => {
     const f = draw(true);
     const flank = texture(f, 0.02, 0.12);
     const column = texture(f, 0.4, 0.6);
     expect(flank.steps).toBeGreaterThan(0.1);
-    // Behind the text the steps are the tone's, a fraction of the dither's (a grey picture lights all three
-    // channels, so how often neighbours differ says nothing: how far apart they stand does).
-    expect(column.step).toBeLessThan(flank.step * 0.6);
+    // Behind the text the steps are the dither's, as beside it (a grey picture lights all three channels, so how
+    // often neighbours differ says little: how far apart they stand does).
+    expect(column.step).toBeGreaterThan(flank.step * 0.8);
+    expect(column.step).toBeLessThan(flank.step * 1.25);
   });
 
   /** Per column of cells over the middle rows: the share of cells a visible step from the cell under them. */
@@ -203,30 +202,53 @@ describe('a picture in the Dither style is dithered', () => {
     return out;
   };
 
-  it('in a chat the dither thins out across the feather into the column’s tone, never stopping on a line', () => {
+  it('a chat’s Dither keeps a share of each step: the same cells and the same light, neighbours closer (C3 round 2)', () => {
+    // r01's critic: at the whole step the dots ran through the reading column and small text shimmered against them.
+    const chat = { imageDither: GROUND_IMAGE_DITHER, imageTone: GROUND_IMAGE_TONE };
+    const light = (f: { data: Uint8ClampedArray; width: number; height: number }) => {
+      let s = 0;
+      let n = 0;
+      for (let y = Math.floor(f.height * 0.3); y < f.height * 0.7; y++)
+        for (let x = Math.floor(f.width * 0.3); x < f.width * 0.7; x++, n++) s += sum(f.data, (y * f.width + x) * 4);
+      return s / n;
+    };
+    for (const g of [150, 60]) {
+      grey = g;
+      try {
+        const whole = draw(true);
+        const wholeT = texture(whole, 0.3, 0.7);
+        const wholeL = light(whole);
+        const calm = draw(true, 1440, 900, 1, 6, true, chat);
+        const calmT = texture(calm, 0.3, 0.7);
+        // Still the Dither style's cells: neighbours differ, by a fraction of the whole step.
+        expect(calmT.step, `grey ${g}`).toBeGreaterThan(0);
+        expect(calmT.step, `grey ${g}`).toBeLessThan(wholeT.step * (GROUND_IMAGE_DITHER + 0.2));
+        // The same light: the share of the step is taken toward the tone, which holds the cell's own light.
+        expect(Math.abs(light(calm) - wholeL) / wholeL, `grey ${g}`).toBeLessThan(0.03);
+      } finally {
+        grey = 150;
+      }
+    }
+  });
+
+  it('in a chat the grain is one across the stage: no seam where a column stood', () => {
     for (const [W, H] of [[1280, 800], [1440, 900], [1503, 877], [1920, 1080]]) {
       const raw = grain(draw(true, W, H));
       // Over eight columns (the ordered pattern's period): one column's grain differs from the next by the pattern.
       const g = raw.map((_, x) => raw.slice(Math.max(0, x - 4), x + 4).reduce((a, v) => a + v, 0) / (Math.min(raw.length, x + 4) - Math.max(0, x - 4)));
       const half = g.slice(4, Math.floor(g.length / 2));
-      if (process.env.FX_LOG) console.log(W, half.map((v) => v.toFixed(2)).join(' '));
-      const flank = Math.max(...half.slice(0, 6));
+      const flank = half.slice(0, 6).reduce((a, v) => a + v, 0) / 6;
+      const middle = half.slice(-6).reduce((a, v) => a + v, 0) / 6;
       expect(flank, `${W}`).toBeGreaterThan(0.15);
-      // From the flank to the column no step between two neighbouring columns of cells takes more than a quarter
-      // of the change's own reach (the flank's grain or the column tone's, whichever is more): the change is spread
-      // over several columns. Since round 14 a bright picture's upper steps are halved (field.ts `PICTURE_WIDE`), so
-      // this grey's flank has the finer grain of the two (0.28 to the column's 0.69 at 1440).
-      const column = Math.max(...half.slice(-6));
-      let worst = 0;
-      for (let x = 1; x < half.length; x++) worst = Math.max(worst, Math.abs(half[x] - half[x - 1]));
-      expect(worst / Math.max(flank, column), `${W}`).toBeLessThan(0.25);
+      expect(Math.abs(middle - flank) / flank, `${W}`).toBeLessThan(0.25);
     }
   });
 
-  it('across the feather the light is the picture’s own: the change from dither to tone darkens no band', () => {
+  it('across the stage the light is the picture’s own: the change from dither to tone darkens no band', () => {
     // Per eight columns of cells (one period of the ordered pattern) over the middle rows: the light drawn against
     // the light asked for (the field's own, unquantized). Cells chosen for dither by an ordered pattern on the
-    // threshold's grid rounded down more often: a band 11% darker down the middle of the feather.
+    // threshold's grid rounded down more often: a band 11% darker down the middle of the feather (when a chat's
+    // picture still had a column; the darkest light's tone is the same change).
     for (const g of [150, 40]) {
       grey = g;
       try {

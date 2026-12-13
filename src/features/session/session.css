@@ -26,8 +26,8 @@
 }
 
 /* The chat's ground (<Backdrop surface="ground">): the person's backdrop, pattern or image, across
-   the whole stage, thinned out by the field itself behind the reading column (Look.column), so the
-   conversation stands on ink and the light lives beside it. Like the band, its canvas never changes
+   the whole stage: a pattern thinned out by the field itself behind the reading column (Look.column), so the
+   conversation stands on ink and the light lives beside it; a picture one even picture (Look.even). Like the band, its canvas never changes
    size with the stage: a box as large as the window, centred on the stage and cut by it, so the
    sidebar and the side panel move it and never redraw it.
    One field with the band: this layer lies over the band and shows only where it is lighter
@@ -82,10 +82,10 @@
     linear-gradient(to top, var(--sheet) 2px, transparent 24px);
 }
 
-/* A picture reaches the stage's sides and its foot as itself (the owner, 6 Dec: it faded to black
-   toward the left, the right and the bottom). Only the top bar keeps its ink. The side and foot fades
-   above are a pattern's: its band's light against the sheet's edges read as pillars (round 8); a
-   picture has edges of its own, and the column keeps it quiet behind the text. */
+/* A picture is one even picture across the stage, its sides and its foot as itself (the owner, 6 and 13 Dec: it
+   faded to black toward the left, the right and the bottom; the middle went dark and blurred). Only the top bar
+   keeps its ink. The side and foot fades above are a pattern's: its band's light against the sheet's edges read as
+   pillars (round 8); a picture has edges of its own and no column (art/ground.ts GROUND_IMAGE_LEVEL). */
 :root[data-picture] .session-ground::after {
   background: linear-gradient(to bottom, var(--sheet), transparent 72px);
 }
@@ -99,15 +99,6 @@
   --edge: calc(var(--column) / 2 + 12px);
   --far: calc(var(--column) / 2 + 12px + 110px);
   mask-image: linear-gradient(to right, #000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far)));
-}
-
-/* A picture keeps its own air and feather beside the column (art/ground.ts GROUND_IMAGE_AIR, `pictureFeather`):
-   with a pattern's, the hairlines stood at full strength where the picture was at about half. The feather is the
-   field's own for the stage's width (`--picture-feather`, SessionView.tsx), so the grid comes up where the picture
-   does; a fixed 190 px was wider than a 1146 px stage's flank. */
-:root[data-picture] .session-ground > .dither-grid::after {
-  --edge: calc(var(--column) / 2 + 24px);
-  --far: calc(var(--column) / 2 + 24px + var(--picture-feather, 190px));
 }
 
 /* The low light under a short conversation (session/void.ts) is the field's own cells: the screen

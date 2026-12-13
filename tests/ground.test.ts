@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, BAND_WANDER, groundBand, IMAGE_LEVELS, IMAGE_SIDES, overLayout, sideGains, type Look } from '../src/art/field';
+import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, BAND_WANDER, groundBand, IMAGE_LEVELS, overLayout, type Look } from '../src/art/field';
 import { backdropCell, DEFAULT_BACKDROP } from '../shared/backdrop';
 import { BLOOM_CLEAR, bloomOf, bloomReach, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
-import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_AIR, GROUND_IMAGE_CALM, GROUND_IMAGE_CELL, GROUND_IMAGE_FEATHER, GROUND_IMAGE_FOOT, GROUND_IMAGE_GAIN, GROUND_NARROW, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundImageGain, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
+import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_FEATHER, GROUND_IMAGE_CELL, GROUND_NARROW, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
 import { bandHidden, fieldPalette } from '../src/art/backdrop-look';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
@@ -105,11 +105,10 @@ describe('the ground’s reach', () => {
 });
 
 describe('a picture tinted in a chosen colour', () => {
-  it('gets home’s light and no more: only a picture in its own colours is lifted beside the column', () => {
-    expect(groundImageGain(true)).toBe(GROUND_IMAGE_GAIN);
-    expect(groundImageGain(false)).toBe(1);
+  it('gets the light a picture in its own colours gets: one level for every picture in a chat (C3: no column to lift beside)', () => {
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
-    expect(src).toContain("groundImageGain(cfg.colour === 'image')");
+    expect(src).not.toContain('groundImageGain');
+    expect(src).toContain('gain: gain * GROUND_IMAGE_LEVEL');
     expect(src).toContain('groundReach(cfg.reach, wantsImage)');
   });
 
@@ -139,9 +138,9 @@ describe('waiting on the person', () => {
     expect(GROUND_WAITING).toBeLessThan(0.7);
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
-    expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
     // (a picture in a chat at GROUND_IMAGE_LEVEL of home's, the Settings miniature too: round 11's review, S4)
-    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * (wash ? PICTURE_WASH_LEVEL : GROUND_IMAGE_LEVEL) : waiting");
+    expect(src).toContain('gain={waiting && !wantsImage ? gain * GROUND_WAITING : light.gain}');
+    expect(src).toContain('opacity={waiting && wantsImage ? light.opacity * GROUND_WAITING : light.opacity}');
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
   });
@@ -191,25 +190,19 @@ describe('one set of numbers', () => {
     expect(mask).toContain(`--edge: calc(var(--column) / 2 + ${GROUND_AIR}px)`);
     expect(mask).toContain(`--far: calc(var(--column) / 2 + ${GROUND_AIR}px + ${GROUND_FEATHER}px)`);
     expect(mask).toContain('#000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far))');
-    // A picture's hairlines come up with the picture: its own air and the field's feather for the stage
-    // (`--picture-feather`, SessionView.tsx from `pictureFeather`; the widest when it is not known).
-    const picture = /:root\[data-picture\] \.session-ground > \.dither-grid::after \{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(picture).toContain(`--edge: calc(var(--column) / 2 + ${GROUND_IMAGE_AIR}px)`);
-    expect(picture).toContain(`--far: calc(var(--column) / 2 + ${GROUND_IMAGE_AIR}px + var(--picture-feather, ${GROUND_IMAGE_FEATHER}px))`);
+    // A picture draws no screen (its Dither has no hairlines) and has no column, so it has no mask of its own.
+    expect(css).not.toContain(':root[data-picture] .session-ground > .dither-grid::after');
   });
 
   it('the ground keeps clear the column the stage has: a tablet’s 600 px, not the default’s 760', () => {
-    expect(groundColumn(READING_COLUMN, false, false)).toBe(GROUND_COLUMN);
-    expect(groundColumn(READING_COLUMN, true, true)).toBe(GROUND_COLUMN_IMAGE_NARROW);
+    expect(groundColumn(READING_COLUMN, false)).toBe(GROUND_COLUMN);
     expect(groundNarrow(READING_COLUMN)).toBe(GROUND_NARROW);
-    const tablet = groundColumn(600, false, false);
+    const tablet = groundColumn(600, false);
     expect(tablet[0]).toBe(600 + 2 * GROUND_AIR);
     expect(tablet.slice(1)).toEqual(GROUND_COLUMN.slice(1));
-    expect(groundColumn(600, true, false).slice(1)).toEqual(GROUND_COLUMN_IMAGE.slice(1));
     // A narrower column does not make a stage roomy: a tablet held level keeps the glow under the composer.
     expect(groundNarrow(600)).toBe(GROUND_NARROW);
     expect(groundNarrow(900)).toBe(GROUND_NARROW + 140);
-    expect(groundNarrow(600, true)).toBe(groundNarrow(READING_COLUMN, true));
     // The token a tablet sets, and the stage reading it where it is measured.
     expect(readFileSync(new URL('../src/web/web.css', import.meta.url), 'utf8')).toMatch(/html\[data-web\]\[data-touch\] \{\s*--column: 600px;/);
     const view = readFileSync(new URL('../src/features/session/SessionView.tsx', import.meta.url), 'utf8');
@@ -321,9 +314,7 @@ describe('the edge beside the column', () => {
   it('behind the text a tone is left, far less than beside it, and it is tone: many levels', () => {
     expect(GROUND_COLUMN[2]).toBeGreaterThanOrEqual(0.8);
     expect(GROUND_COLUMN[2]).toBeLessThan(1);
-    // A picture is one picture across the stage (round 11): behind the text a little under half of it, blurred.
-    expect(GROUND_COLUMN_IMAGE[2]).toBeGreaterThanOrEqual(0.5);
-    expect(GROUND_COLUMN_IMAGE[2]).toBeLessThan(0.7);
+    // A picture has no column (C3): tests/picture-atmosphere.test.ts.
     expect(GROUND_IMAGE_LEVELS).toBeGreaterThanOrEqual(16);
     const f = field(look(chat));
     expect(f.levelsAt(ASPECT / 2, 6)).toBe(GROUND_IMAGE_LEVELS);
@@ -444,23 +435,11 @@ describe('a composed field (round 4)', () => {
     expect(field(look(null, false)).bandLevels(0.5, 4)).toBe(4);
   });
 
-  it('a picture in a chat: its sides evened out, its light behind the column, its foot the dock’s, no lifted colour under glass', () => {
-    // One side four times as bright as the other: the bright side comes down to IMAGE_SIDES times the dark one.
-    const w = 40;
-    const h = 10;
-    const lum = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) lum[y * w + x] = x < w / 2 ? 0.1 : 0.4;
-    const [l, r] = sideGains({ w, h, lum });
-    expect(l).toBe(1);
-    expect((0.4 * r) / 0.1).toBeCloseTo(IMAGE_SIDES);
-    // Sides already close are left alone.
-    expect(sideGains({ w, h, lum: new Float32Array(w * h).fill(0.3) })).toEqual([1, 1]);
-    // The ground centres a picture's light behind the column and quiets its colour; the person's focus stays home's.
+  it('a picture in a chat: one even picture with no spot, no lifted colour under glass', () => {
+    // The ground takes no spot over a picture; the person's focus stays home's. Its sides are as the picture has them.
     const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     expect(backdrop).toContain('spot={[wantsImage ? 0.5 : cfg.focus.x');
-    expect(backdrop).toContain('imageSides={wantsImage ? GROUND_IMAGE_CALM : 0}');
-    // A picture's foot no taller than the dock: lines read just above the composer stand on the column's ink.
-    expect(GROUND_COLUMN_IMAGE[3]).toBeLessThanOrEqual(200);
+    expect(backdrop).not.toContain('imageSides');
     // The glass over a picture frosts without lifting its colour.
     const art = readFileSync(new URL('../src/art/art.css', import.meta.url), 'utf8');
     const rule = /:root\[data-picture\]\s*\{\s*--blur-pane:\s*blur\(22px\) saturate\((\d+)%\)/.exec(art);
@@ -522,7 +501,7 @@ describe('a composed field (round 4)', () => {
   });
 });
 
-describe('a picture in a chat (round 6)', () => {
+describe('a picture in a chat (round 6; one even picture since C3)', () => {
   // A picture of the field's own: the brightness per pixel as `Field` keeps a decoded picture (field.ts
   // ImagePixels), handed in where the canvas would rasterize one (there is no canvas here).
   const W = 160;
@@ -538,21 +517,8 @@ describe('a picture in a chat (round 6)', () => {
       }
     return { w: W, h: PH, aspect: ASPECT, lum, rgb };
   };
-  const pictureField = (px: ReturnType<typeof picture>, col: readonly number[], bloom: Look['bloom'] = null) => {
-    const l: Look = {
-      variant: 'streaks',
-      palette: 'ember',
-      focus: [0.5, 0.5],
-      gain: 1,
-      speed: 0,
-      seed: 3.7,
-      full: true,
-      react: 0,
-      spot: [0.5, 0.5, 1],
-      imageSides: GROUND_IMAGE_CALM,
-      column: [col[0] / 2 / H, col[1] / H, col[2], col[3] == null ? undefined : col[3] / H, col[4]],
-      bloom,
-    };
+  const pictureField = (px: ReturnType<typeof picture>) => {
+    const l: Look = { variant: 'streaks', palette: 'ember', focus: [0.5, 0.5], gain: 1, speed: 0, seed: 3.7, full: true, react: 0, spot: [0.5, 0.5, 1], imageColour: true, even: true };
     const f = new Field(l);
     f.setImage({ width: W, height: PH } as never);
     (f as unknown as { px: unknown }).px = px;
@@ -564,55 +530,25 @@ describe('a picture in a chat (round 6)', () => {
     f.shade(ASPECT / 2 + xPx / H, py, out);
     return out[3];
   };
-  const even = picture(() => 0.7);
-  /** How much of the picture's light stands `xPx` from the centre: against the same picture with no column worth the name. */
-  const shareAt = (col: readonly number[], xPx: number) => vAt(pictureField(even, col), xPx) / vAt(pictureField(even, [0.1, 0.1, 1e-4]), xPx);
 
-  it('keeps the column at its depth up to its air outside the text, and only then comes up', () => {
-    const edge = READING_COLUMN / 2;
-    const inside = 1 - GROUND_COLUMN_IMAGE[2];
-    expect(shareAt(GROUND_COLUMN_IMAGE, 0)).toBeLessThanOrEqual(inside + 1e-3);
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge)).toBeLessThanOrEqual(inside + 1e-3);
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR)).toBeLessThanOrEqual(inside + 1e-3);
-    // Beyond, it comes up over the feather to the picture's whole light.
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER / 2)).toBeGreaterThan(inside + 0.4 * (1 - inside));
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER + 4)).toBeCloseTo(1, 3);
-    // A tablet's narrower column keeps the same air.
-    expect(groundColumn(600, true, false)[0]).toBe(600 + 2 * GROUND_IMAGE_AIR);
-  });
-
-  it('a stage counts as roomy for a picture only where its edge shows most of the picture', () => {
-    // At the picture's own threshold the stage's edge shows as much as a pattern's does at its own.
-    const at = groundNarrow(READING_COLUMN, true);
-    expect(at).toBe(READING_COLUMN + 2 * (GROUND_IMAGE_AIR + 0.8 * GROUND_IMAGE_FEATHER));
-    expect(shareAt(GROUND_COLUMN_IMAGE, at / 2)).toBeGreaterThan(0.85);
-    // Round 11: a picture's feather fits the stage's flank (pictureFeather, tests/picture-atmosphere.test.ts), so a
-    // narrow stage is no special case for it: the narrow column is the roomy one.
-    // A narrow stage's picture keeps the dock's foot: the lines just above the composer stand on the column's ink.
-    expect(GROUND_COLUMN_IMAGE_NARROW[3]).toBe(GROUND_IMAGE_FOOT);
-  });
-
-  it('in the void under a short conversation the picture keeps its own drawing; behind text it is a glow', () => {
-    // Stripes 2 px wide in the picture's pixels: drawn, they swing from dark to light; blurred, they are one tone.
+  it('behind the text it keeps its own drawing: no blur, as sharp as beside it and in the foot', () => {
+    // Stripes 2 px wide in the picture's pixels: drawn, they swing from dark to light; blurred, they were one tone.
     const stripes = picture((x) => (x % 4 < 2 ? 0.9 : 0.2));
-    const swing = (f: Field, py: number) => {
+    const swing = (f: Field, x0: number, py: number) => {
       let lo = Infinity;
       let hi = 0;
-      for (let x = -60; x <= 60; x += 1.5) {
+      for (let x = x0 - 60; x <= x0 + 60; x += 1.5) {
         const v = vAt(f, x, py);
         lo = Math.min(lo, v);
         hi = Math.max(hi, v);
       }
       return hi > 0 ? (hi - lo) / hi : 0;
     };
-    // The void: a low light 0.22 of the stage above its lower edge, in the column's middle.
-    const bloom: Look['bloom'] = [0.22, 0.1, 0.5, 0, 0.3, 0];
-    const open = pictureField(stripes, GROUND_COLUMN_IMAGE, bloom);
-    const shut = pictureField(stripes, GROUND_COLUMN_IMAGE);
-    expect(swing(open, 1 - 0.22)).toBeGreaterThan(0.3);
-    expect(swing(shut, 1 - 0.22)).toBeLessThan(0.05);
-    // Above the void, where text is read, the column stays a glow with the void open too.
-    expect(swing(open, 0.3)).toBeLessThan(0.05);
+    const f = pictureField(stripes);
+    const middle = swing(f, 0, 0.3);
+    expect(middle).toBeGreaterThan(0.3);
+    expect(Math.abs(middle - swing(f, 500, 0.3))).toBeLessThan(0.1);
+    expect(Math.abs(middle - swing(f, 0, 0.95))).toBeLessThan(0.1);
   });
 });
 
@@ -967,11 +903,9 @@ describe('a picture in a chat (round 8)', () => {
     expect(backdrop).not.toContain('dither-fine');
   });
 
-  it('is let through the column under a short conversation at a share of a pattern’s bloom', async () => {
-    const { GROUND_IMAGE_BLOOM } = await import('../src/art/ground');
-    expect(GROUND_IMAGE_BLOOM).toBeGreaterThan(0.3);
-    expect(GROUND_IMAGE_BLOOM).toBeLessThan(0.8);
+  it('opens no void under a short conversation: it has no column to open (C3)', () => {
     const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
-    expect(backdrop).toContain('bloom[2] * GROUND_IMAGE_BLOOM');
+    expect(backdrop).toContain('bloom={wantsImage ? null : bloom}');
+    expect(backdrop).not.toContain('GROUND_IMAGE_BLOOM');
   });
 });

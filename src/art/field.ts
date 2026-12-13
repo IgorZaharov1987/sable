@@ -84,18 +84,21 @@ export interface Look {
    */
   imageTop?: number;
   /**
-   * A picture behind a chat's reading column (the ground): its two sides are evened out (`IMAGE_SIDES`),
-   * so its brightest part is never one strip at an edge, and its colour is this much quieter (0..1).
+   * One even light edge to edge (a chat's picture, the ground): none of home's hollow behind the middle, and a
+   * tinted picture held at the ground's cap (`GROUND_CAP`) as a pattern is. No column, no blur, no feather.
    */
-  imageSides?: number;
+  even?: boolean;
   /**
-   * A chat's picture in the Dither style (the ground, never the Settings miniature or home): its colour keeps this
-   * many times the chroma the field's light leaves it (`IMAGE_LIFT`; at a chat's level a tinted ink painting was a
-   * grey khaki), never more than the picture's own; and its tone behind the reading column and in its darkest
-   * light is this many levels (`IMAGE_TONE`), so no regular dot screen stands behind text. Absent: as the miniature.
+   * A chat's picture in the Dither style (the ground and the Settings miniature, never home): its colour keeps this
+   * many times the chroma the field's light leaves it (`GROUND_IMAGE_LIFT`; at a chat's level a tinted ink painting
+   * was a grey khaki), never more than the picture's own; its tone in its darkest light is this many levels
+   * (`GROUND_IMAGE_TONE`); and each cell keeps this share of the dither's step over that tone (`imageDither`, 0..1,
+   * `GROUND_IMAGE_DITHER`), evenly over the whole stage, so the cells behind the text are a calm grain and not a
+   * screen of dots. Absent: as home.
    */
   imageLift?: number;
   imageTone?: number;
+  imageDither?: number;
   /**
    * Home's light reaches higher at a low strength (0..1): a second, taller falloff from the focus
    * given this share, so the upper stage holds a few quiet cells instead of flat black. The hollow
@@ -193,8 +196,6 @@ interface ImagePixels {
   aspect: number;
   lum: Float32Array;
   rgb: Float32Array;
-  /** The brightness blurred wide (made once, for a chat's reading column: Field.image). */
-  soft?: Float32Array;
 }
 
 /** A box blur of `lum` (w x h) with radius `r`, twice over: about a Gaussian, wide and soft. */
@@ -395,23 +396,6 @@ export function overGlass(by: number): number {
 }
 
 /**
- * A chat's picture behind the reading column (round 18): its bright parts are calmed where text is read, its dark
- * parts kept, so a horizon of light that crosses the column (r27 and r32 D05: an ember band behind a list) stays in
- * the margins as the picture has it and is a quiet tone behind the words. Over `CALM_KNEE` of the picture's own
- * luminance the light rises at `CALM_SLOPE` of its pace; the framing is never changed (0.3.14). `Field.calmAt` says
- * where: from `CALM_FROM` of the column's hold to whole at `CALM_WHOLE` (with the wash's feather, about 20 px
- * outside the text's edge to 50 px inside it).
- */
-export const CALM_KNEE = 0.18;
-export const CALM_SLOPE = 0.2;
-export const CALM_FROM = 0.2;
-export const CALM_WHOLE = 0.75;
-/** The calmed luminance of a picture's colour of luminance `l` (0..1). Pure, for the tests. */
-export function pictureCalm(l: number): number {
-  return l <= CALM_KNEE ? l : CALM_KNEE + (l - CALM_KNEE) * CALM_SLOPE;
-}
-
-/**
  * The band on a chat's ground falls off before the stage's lower edge (round 18): `groundBand` and the column's deep
  * foot both peak on the last row, and between the pane's lower edge and the stage's foot (18 px) that light stood as a
  * thin line brighter than the band above it (r31 T02 and T03, green 56 against 25 to 36). Over the lowest `FOOT_FALL` of
@@ -473,39 +457,11 @@ export function bloomHill(ex: number): number {
 export const IMAGE_CALM = 0.25;
 
 /**
- * A picture's two sides in a chat (Look.imageSides): the brighter one is held to at most this many
- * times the other's mean light, so the gutters show one picture, not a lit strip beside a dark one.
- */
-export const IMAGE_SIDES = 1.45;
-
-/**
  * A picture under a spot (home's Reach) keeps at least this share of its light at any distance: Reach still
  * gathers the light round the focus, but never takes a picture to black at the stage's edge (round 11: home's
  * left edge stood at 13 of 255 where a chat on the same picture runs to its side at 35).
  */
 export const SPOT_PICTURE_FLOOR = 0.5;
-
-/**
- * The gain of each side of a picture in a chat (left, right) that keeps its brighter side within
- * `IMAGE_SIDES` of the other: the darker side as it is, the brighter one brought down.
- */
-export function sideGains(P: { w: number; h: number; lum: Float32Array }): [number, number] {
-  const band = Math.max(1, Math.round(P.w * 0.3));
-  let l = 0;
-  let r = 0;
-  for (let y = 0; y < P.h; y++) {
-    const row = y * P.w;
-    for (let x = 0; x < band; x++) {
-      l += P.lum[row + x];
-      r += P.lum[row + P.w - 1 - x];
-    }
-  }
-  const lo = Math.min(l, r);
-  const hi = Math.max(l, r);
-  if (!(hi > 0) || hi <= lo * IMAGE_SIDES) return [1, 1];
-  const k = Math.max(0.35, (lo * IMAGE_SIDES) / hi);
-  return l > r ? [k, 1] : [1, k];
-}
 
 /**
  * Rows an image is sampled at: finer than the fine cells a picture is drawn in (a chat's 160,000 cells
@@ -969,14 +925,12 @@ export class Field {
   private bandK = 0;
   /** Look.imageTop, or 0. */
   private imgTop = 0;
-  /** Look.imageLift (1: none) and Look.imageTone (the tone's levels), read by the dither's renderer. */
+  /** Look.imageLift (1: none), Look.imageTone (the tone's levels) and Look.imageDither (1: whole), read by the dither's renderer. */
   imgLift = 1;
   imgTone = GROUND_IMAGE_LEVELS;
-  /** Look.imageSides: whether the sides are evened out, their gains (left, right), and how much colour goes. */
-  private sides = 0;
-  private sideL = 1;
-  private sideR = 1;
-  private sidesOf: ImagePixels | null = null;
+  imgDither = 1;
+  /** Look.even: one even light edge to edge (a chat's picture). */
+  private even = false;
   private hollowS = 1;
   /** The bloom as eased (Look.bloom): centre from the top, vertical radius, strength, centre right of the middle, horizontal radius. */
   private readonly bloomNow = [0.5, 0.2, 0, 0, 0.4];
@@ -1220,6 +1174,7 @@ export class Field {
     this.imgTop = s.imageTop && s.imageTop > 0.5 && s.imageTop < 1 ? s.imageTop : 0;
     this.imgLift = s.imageLift && s.imageLift > 1 ? s.imageLift : 1;
     this.imgTone = s.imageTone && s.imageTone > GROUND_IMAGE_LEVELS ? Math.min(255, Math.round(s.imageTone)) : GROUND_IMAGE_LEVELS;
+    this.imgDither = s.imageDither != null && s.imageDither >= 0 && s.imageDither < 1 ? s.imageDither : 1;
     this.overlay = s.overlay && s.overlay > 0 ? Math.min(1, s.overlay) : 0;
     this.ogFrame = (this.ogFrame + 1) >>> 0 || 1;
     // A picture is sampled again for a new shape at most every IMAGE_RESAMPLE_MS: a window dragged wider
@@ -1232,13 +1187,7 @@ export class Field {
       this.pxAt = now;
     }
     this.stalePicture = !!this.imageSrc && !!this.px && Math.abs(this.px.aspect - aspect) > 0.01;
-    this.sides = this.imageSrc && s.imageSides && s.imageSides > 0 ? Math.min(1, s.imageSides) : 0;
-    if (this.sides && this.px && this.sidesOf !== this.px) {
-      this.sidesOf = this.px;
-      [this.sideL, this.sideR] = sideGains(this.px);
-      this.px.soft ??= blurred(this.px.lum, this.px.w, this.px.h, Math.max(2, Math.round(this.px.h / 14)));
-    }
-    if (!this.sides) this.sideL = this.sideR = 1;
+    this.even = !!s.even;
 
     const lut = this.lut;
     for (let i = 0; i < 256; i++) {
@@ -1251,12 +1200,6 @@ export class Field {
         v += (colors[2][j] - v) * b;
         v += (colors[3][j] - v) * c;
         lut[i * 3 + j] = v / 255;
-      }
-      // A picture in a chat is a little quieter in colour than on home (its ground, lut[0], stays the sheet's).
-      if (this.sides && i > 0) {
-        const o = i * 3;
-        const l = lut[o] * 0.2126 + lut[o + 1] * 0.7152 + lut[o + 2] * 0.0722;
-        for (let j = 0; j < 3; j++) lut[o + j] += (l - lut[o + j]) * this.sides;
       }
     }
 
@@ -1315,7 +1258,7 @@ export class Field {
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
-    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.imageLift ?? 0, s.imageTone ?? 0, s.rise ?? 0, s.hue2 ?? 0, s.clear ?? 0, s.upper ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.even ? 1 : 0, s.imageLift ?? 0, s.imageTone ?? 0, s.imageDither ?? 1, s.rise ?? 0, s.hue2 ?? 0, s.clear ?? 0, s.upper ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
     this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;
@@ -1672,24 +1615,6 @@ export class Field {
     return this.colD > 0 ? 1 - this.columnAt(px) : 0;
   }
 
-  /**
-   * How much of a chat's picture at (px, py) has its bright parts calmed (`pictureCalm`): behind the text, from
-   * where the column holds `CALM_FROM` of itself to whole at `CALM_WHOLE` (the margins, and the column's feather out
-   * there, keep the picture as it is), not in the foot under the dock nor in the void under a short conversation,
-   * and only on a chat's ground (home has no column). 0 elsewhere.
-   */
-  calmAt(px: number, py: number): number {
-    if (!(this.sides > 0) || this.colD <= 0 || !this.px) return 0;
-    let w = sstep(CALM_FROM, CALM_WHOLE, 1 - this.columnAt(px));
-    if (w <= 0) return 0;
-    w *= 1 - this.footAt(py);
-    if (w > 0 && this.bloomNow[2] > 0) {
-      const q = this.bloomShape(px, py);
-      if (q > 0) w *= 1 - Math.min(1, q * 1.6);
-    }
-    return w;
-  }
-
   /** How far (px) stands outside the reading column: 0 inside it, 1 past its feather, eased between. */
   private columnAt(px: number, wider = 0): number {
     const d = px - this.aspect * 0.5;
@@ -1794,11 +1719,9 @@ export class Field {
   /**
    * The picture's own colour at (px, py) as the plain picture style (Soft) draws it, before its light (out: r, g,
    * b, 0..1): in its own colours (a quarter quieter, as sampled), or tinted as Soft tints it, the light stop's hue
-   * over the picture's luminosity (the 'color' composite, `softImageRenderer`). Behind a chat's reading column the
-   * picture's light is its own blurred wide and its sides are evened out, as `image` reads it. The Dither style
-   * draws a picture as this colour at Soft's strength under the field's light and dithers that (round 13, `ditherRenderer`):
-   * through the palette's ramp a tinted picture turned an olive mosaic a quarter brighter than the picture, and
-   * the chat's calm drained a sunset to brown dots.
+   * over the picture's luminosity (the 'color' composite, `softImageRenderer`). The Dither style draws a picture as
+   * this colour at Soft's strength under the field's light and dithers that (round 13, `ditherRenderer`): through the
+   * palette's ramp a tinted picture turned an olive mosaic a quarter brighter than the picture.
    */
   pictureAt(px: number, py: number, out: Float32Array) {
     const P = this.px;
@@ -1825,42 +1748,20 @@ export class Field {
     const b = y0 * P.w + x1;
     const c = y1 * P.w + x0;
     const d = y1 * P.w + x1;
-    const L = P.lum;
-    const top = L[a] + (L[b] - L[a]) * tx;
-    const sharp = top + (L[c] + (L[d] - L[c]) * tx - top) * ty;
-    let lum = sharp;
-    const S = this.sides && this.colD > 0 ? P.soft : undefined;
-    if (S) {
-      let k = 1 - this.columnAt(px);
-      if (k > 0 && this.bloomNow[2] > 0) {
-        const q = this.bloomShape(px, py);
-        if (q > 0) k *= 1 - Math.min(1, q * 1.6);
-      }
-      if (k > 0) {
-        const st = S[a] + (S[b] - S[a]) * tx;
-        lum += (st + (S[c] + (S[d] - S[c]) * tx - st) * ty - lum) * k;
-      }
-    }
-    if (this.sides) {
-      const x = px / this.aspect;
-      lum *= x < 0.5 ? 1 + (this.sideL - 1) * sstep(0.5, 0.82, 1 - x) : 1 + (this.sideR - 1) * sstep(0.5, 0.82, x);
-    }
     const R = P.rgb;
     const mix = (j: number) => {
       const t0 = R[a * 3 + j] + (R[b * 3 + j] - R[a * 3 + j]) * tx;
       return t0 + (R[c * 3 + j] + (R[d * 3 + j] - R[c * 3 + j]) * tx - t0) * ty;
     };
-    // The colour follows the light read here (blurred behind the column, evened at the sides).
-    const k = sharp > 0.02 ? Math.min(3, lum / sharp) : 1;
     let r = mix(0);
     let g = mix(1);
     let bl = mix(2);
     // The picture's own colours as Soft draws them, not the quarter quieter ones sampled (IMAGE_CALM toward the
     // colour's own luminance, so the calm is undone exactly: its luminance is unchanged).
     const lc = r * 0.2126 + g * 0.7152 + bl * 0.0722;
-    r = ((r - lc * IMAGE_CALM) / (1 - IMAGE_CALM)) * k;
-    g = ((g - lc * IMAGE_CALM) / (1 - IMAGE_CALM)) * k;
-    bl = ((bl - lc * IMAGE_CALM) / (1 - IMAGE_CALM)) * k;
+    r = (r - lc * IMAGE_CALM) / (1 - IMAGE_CALM);
+    g = (g - lc * IMAGE_CALM) / (1 - IMAGE_CALM);
+    bl = (bl - lc * IMAGE_CALM) / (1 - IMAGE_CALM);
     if (!this.imgColour) {
       // Soft's tint: the light stop's hue and saturation over the picture's luminosity (W3C SetLum, ClipColor).
       const lut = this.lut;
@@ -1885,17 +1786,6 @@ export class Field {
         r = l + (r - l) * f;
         g = l + (g - l) * f;
         bl = l + (bl - l) * f;
-      }
-    }
-    // Behind the text a bright part of the picture is calmed, its hue kept (`pictureCalm`, `calmAt`), for Soft and Dither alike.
-    const calm = this.calmAt(px, py);
-    if (calm > 0) {
-      const l = r * 0.2126 + g * 0.7152 + bl * 0.0722;
-      if (l > CALM_KNEE) {
-        const f = 1 - calm * (1 - pictureCalm(l) / l);
-        r *= f;
-        g *= f;
-        bl *= f;
       }
     }
     out[0] = r < 0 ? 0 : r > 1 ? 1 : r;
@@ -1926,23 +1816,7 @@ export class Field {
     const d = y1 * P.w + x1;
     const L = P.lum;
     const top = L[a] + (L[b] - L[a]) * tx;
-    let lum = top + (L[c] + (L[d] - L[c]) * tx - top) * ty;
-    // Behind a chat's reading column the picture is its own light blurred wide: what is left of it
-    // under text is a glow with no edge in it (a ridge's line ran under body text).
-    const S = this.sides && this.colD > 0 ? P.soft : undefined;
-    if (S) {
-      let k = 1 - this.columnAt(px);
-      // In the void under a short conversation (the bloom) no text is read: there the picture keeps
-      // its own drawing, its trees and its ridges, where it shows through the column.
-      if (k > 0 && this.bloomNow[2] > 0) {
-        const q = this.bloomShape(px, py);
-        if (q > 0) k *= 1 - Math.min(1, q * 1.6);
-      }
-      if (k > 0) {
-        const st = S[a] + (S[b] - S[a]) * tx;
-        lum += (st + (S[c] + (S[d] - S[c]) * tx - st) * ty - lum) * k;
-      }
-    }
+    const lum = top + (L[c] + (L[d] - L[c]) * tx - top) * ty;
     if (this.imgColour) {
       const R = P.rgb;
       const mix = (j: number) => {
@@ -1956,13 +1830,7 @@ export class Field {
     this.ilum = lum;
     const t = this.t;
     const n = sample(this.A, px * 0.32 + t * 0.012 + this.sd, py * 0.32 - t * 0.009);
-    // Its sides evened out in a chat: each side's gain eases in from the middle.
-    let g = 1;
-    if (this.sides) {
-      const x = px / this.aspect;
-      g = x < 0.5 ? 1 + (this.sideL - 1) * sstep(0.5, 0.82, 1 - x) : 1 + (this.sideR - 1) * sstep(0.5, 0.82, x);
-    }
-    const out = lum * g * (0.84 + 0.32 * n);
+    const out = lum * (0.84 + 0.32 * n);
     this.imgLevel = out;
     return out;
   }
@@ -2265,8 +2133,9 @@ export class Field {
     const dx = px - this.fx;
     const dy = py - this.fy;
     const dist = full ? 0 : Math.sqrt(dx * dx + dy * dy);
-    // The reading column's share of the light here (Look.column), or -1 without one.
-    let colK = -1;
+    // The reading column's share of the light here (Look.column), or -1 without one; a stage of one even light
+    // (Look.even, a chat's picture) is all of it everywhere: no hollow, held at the ground's cap as beside a column.
+    let colK = this.even ? 1 : -1;
     // The column's share before the bloom opens it (a beat lifts what the column lets through without it, below).
     let colBeat = -1;
     if (full) {
@@ -2429,20 +2298,11 @@ export class Field {
       if (this.bandK > 0 && v > BAND_TOP) v = BAND_TOP + (v - BAND_TOP) * 0.3;
     }
     if (this.px && this.imgColour) {
-      // The image's own colour at this point, scaled by what happened to its brightness (in a chat a little quieter).
+      // The image's own colour at this point, scaled by what happened to its brightness.
       const k = v <= 0 ? 0 : Math.min(1.6, v / (this.ilum > 0.03 ? this.ilum : 0.03));
-      let ir = this.ir;
-      let ig = this.ig;
-      let ib = this.ib;
-      if (this.sides) {
-        const l = ir * 0.2126 + ig * 0.7152 + ib * 0.0722;
-        ir += (l - ir) * this.sides;
-        ig += (l - ig) * this.sides;
-        ib += (l - ib) * this.sides;
-      }
-      out[0] = lut[0] + (ir - lut[0]) * k;
-      out[1] = lut[1] + (ig - lut[1]) * k;
-      out[2] = lut[2] + (ib - lut[2]) * k;
+      out[0] = lut[0] + (this.ir - lut[0]) * k;
+      out[1] = lut[1] + (this.ig - lut[1]) * k;
+      out[2] = lut[2] + (this.ib - lut[2]) * k;
       out[3] = v;
       return;
     }
@@ -2646,8 +2506,8 @@ export const GROUND_IMAGE_LEVELS = 32;
 /**
  * Tone levels of a picture in the Dither style on a full stage: the pattern's own few and two more, so the
  * picture is visibly dithered as a pattern is (the owner, 7 Dec: at 128 levels and fine smoothed cells the
- * Dither style showed no dither on a picture at all; Soft is the picture without cells). Behind a chat's
- * reading column it is tone (GROUND_IMAGE_LEVELS), faded into across the column's feather (the renderer's `pic`).
+ * Dither style showed no dither on a picture at all; Soft is the picture without cells). In its darkest light it
+ * is tone (GROUND_IMAGE_LEVELS, or `Look.imageTone`), faded into (the renderer's `pic`).
  */
 export const IMAGE_LEVELS = 8;
 /**
@@ -2811,27 +2671,22 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       const smooth = look.variant !== 'tubes' && look.variant !== 'tiles' && (!field.hasImage || field.overlaying);
       field.cellRows = h;
       // A full-bleed backdrop gets a couple more levels: its dim reaches read as soft light, not scattered dots.
-      // A picture behind a reading column (the chat's ground) gets many: at six its dark parts were
-      // single cells on a regular grid, an LED panel, and what is left of it behind the text must be tone.
-      // A picture is tone on every full stage: a photo in a few levels is a binary dither, not a picture.
+      // A picture is dithered in a pattern's few levels and two more, tone in its darkest light (IMAGE_LEVELS).
       // A pattern beside a reading column gets twice a backdrop's: at six its dim reaches were single
       // cells far apart, dust beside the text; at twelve they are a faint weave.
       const levels = look.full ? (field.hasImage ? IMAGE_LEVELS : look.column ? GROUND_LEVELS : LEVELS + 2) : LEVELS;
       // Behind a reading column a pattern is tone too (Field.levelsAt): per column of cells.
       const byX = look.full && !!look.column && !field.hasImage;
-      // A picture beside a reading column: dithered beside it, tone behind the text (none of a pattern's
-      // weave, wait or bloom steps).
-      const picX = look.full && !!look.column && field.hasImage;
-      // A picture on a full stage: its dither fades into tone toward the column and in its darkest light (below).
+      // A picture on a full stage (home, a chat: one even picture, no column): its dither fades into tone in its
+      // darkest light (below).
       const pic = look.full && field.hasImage;
-      // A picture's tone steps per dither step (Look.imageTone over IMAGE_LEVELS).
+      // A picture's tone steps per dither step (Look.imageTone over IMAGE_LEVELS), and the share of its dither's step a
+      // cell keeps over that tone (Look.imageDither).
       const toneK = field.imgTone / IMAGE_LEVELS;
-      if (byX || picX) {
+      const dither = field.imgDither;
+      if (byX) {
         if (tones.length < w) tones = new Float32Array(w);
-        // A picture: how far each column of cells stands out of the reading column (0 behind the text, 1 past the
-        // feather), the share of the dither's steps its cells keep over the tone (below).
-        if (picX) for (let x = 0; x < w; x++) tones[x] = 1 - field.inColumn(((x + 0.5) / w) * aspect);
-        else for (let x = 0; x < w; x++) tones[x] = field.levelsAt(((x + 0.5) / w) * aspect, levels);
+        for (let x = 0; x < w; x++) tones[x] = field.levelsAt(((x + 0.5) / w) * aspect, levels);
       }
       // The waiting tone beside the column: fewer cells, each a clearer step (WAIT_STEPS), so they read as
       // amber; at the weave's steps they were many dim ones, brown. Behind the text it is tone as ever.
@@ -2974,16 +2829,16 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
               else lo = mid;
             }
             q = ((n < (m - lo) / (hi - lo) ? hi : lo) * 255) / m;
-            // A picture's dither gives way to its tone (the column's GROUND_IMAGE_LEVELS) across the reading column's
-            // feather and in its darkest light: each cell's step eases from the dither's toward the tone's, so the
-            // cells fade into the tone evenly and the light stays the light. Choosing cells for dither or tone by an
-            // ordered pattern biased it: on the same 8 x 8 grid as the threshold, the chosen cells round down more
-            // often, a dark band down the feather.
-            const share = (s <= DOT_A ? 0 : s >= DOT_B ? 1 : (s - DOT_A) * DOT_K) * (picX ? tones[x] : 1);
+            // A picture's dither gives way to its tone (GROUND_IMAGE_LEVELS) in its darkest light: each cell's step
+            // eases from the dither's toward the tone's, so the cells fade into the tone evenly and the light stays the
+            // light. Choosing cells for dither or tone by an ordered pattern biased it: on the same 8 x 8 grid as the
+            // threshold, the chosen cells round down more often, a dark band. A chat's picture keeps only a share of
+            // the step everywhere (Look.imageDither): the same cells, a calmer grain behind the text.
+            const share = (s <= DOT_A ? 0 : s >= DOT_B ? 1 : (s - DOT_A) * DOT_K) * dither;
             if (share < 1) {
               // The same light in the tone's steps (a picture's `lv` is IMAGE_LEVELS): no second division. A chat's
-              // picture (Look.imageTone) has finer tone: at 32 levels the column was a regular dot screen of steps
-              // 8 / 255 apart behind the text.
+              // picture (Look.imageTone) has finer tone: at 32 levels its darkest light was a regular dot screen of
+              // steps 8 / 255 apart.
               const qt = toneK === TONE_K ? ((s * TONE_K + n) | 0) * inv * TONE_INV : (((s * toneK + n) | 0) * inv) / toneK;
               q = qt + (q - qt) * share;
             }

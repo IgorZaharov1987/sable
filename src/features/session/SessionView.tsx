@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Backdrop } from '@/art/Backdrop';
-import { groundNarrow, pictureFeather, READING_COLUMN } from '@/art/ground';
+import { groundNarrow, READING_COLUMN } from '@/art/ground';
 import { Composer } from '@/features/composer/Composer';
 import { PromptDock } from '@/features/prompts/PromptDock';
 import { Timeline } from '@/features/timeline/Timeline';
 import { afterSend } from '@/features/composer/settle';
 import { useStore } from '@/state/store';
-import { selectBackdrop } from '@/state/actions';
 import { HistoryStatus } from './HistoryStatus';
 import { ConversationFind } from './FindBar';
 import { useStaged } from './staged';
@@ -73,34 +72,15 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
   // is measured (an observer answers after layout) and when the pointer's kind changes, which is what
   // changes the token (web/touch.ts).
   const [reading, setReading] = useState(READING_COLUMN);
-  // The stage's width for a picture's feather (art/ground.ts `pictureFeather`), in 16 px steps and taken
-  // once the stage has held still for a moment: a still picture is drawn again for a new feather, and a
-  // sidebar's toggle is 220 ms of widths.
-  const [stage, setStage] = useState(0);
   const there = !!provider && !!status;
-  // A picture keeps more air and a wider feather beside the column, so it needs a wider stage (art/ground.ts).
-  const picture = useStore((s) => {
-    const b = selectBackdrop(s);
-    return b.source === 'image' && !!b.image;
-  });
   useEffect(() => {
     const el = ground.current;
     if (!el || typeof ResizeObserver !== 'function') return;
     let width = 0;
-    let settle = 0;
-    let known = false;
     const read = () => {
       const col = parseFloat(getComputedStyle(el).getPropertyValue('--column')) || READING_COLUMN;
       setReading(col);
-      if (width > 0) setNarrow(width < groundNarrow(col, picture));
-      window.clearTimeout(settle);
-      if (picture && width > 0) {
-        const at = Math.round(width / 16) * 16;
-        // The first width at once (the picture's first frame has its own feather), later ones once still.
-        if (!known) setStage(at);
-        else settle = window.setTimeout(() => setStage(at), 180);
-        known = true;
-      }
+      if (width > 0) setNarrow(width < groundNarrow(col));
     };
     const ro = new ResizeObserver((entries) => {
       width = entries[entries.length - 1]?.contentRect.width ?? 0;
@@ -112,11 +92,10 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
     const later = () => requestAnimationFrame(read);
     coarse?.addEventListener('change', later);
     return () => {
-      window.clearTimeout(settle);
       ro.disconnect();
       coarse?.removeEventListener('change', later);
     };
-  }, [there, picture]);
+  }, [there]);
 
   // A short conversation leaves the stage empty under it: a low light of the ground's own cells there.
   const empty = useVoid(sessionId);
@@ -133,17 +112,9 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
         className="session-ground"
         ref={ground}
         data-bloom={bloom ? '' : undefined}
-        style={
-          bloom || picture
-            ? ({
-                ...(bloom ? { '--bloom-y': `${bloom[0]}px`, '--bloom-ry': `${bloom[1]}px`, '--bloom-x': `${bloom[3]}px`, '--bloom-rx': `${bloom[4]}px` } : null),
-                // The picture's feather for the grid's mask (session.css), the field's own for this stage.
-                ...(picture ? { '--picture-feather': `${pictureFeather(stage, reading)}px` } : null),
-              } as CSSProperties)
-            : undefined
-        }
+        style={bloom ? ({ '--bloom-y': `${bloom[0]}px`, '--bloom-ry': `${bloom[1]}px`, '--bloom-x': `${bloom[3]}px`, '--bloom-rx': `${bloom[4]}px` } as CSSProperties) : undefined}
       >
-        {light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} reading={reading} stageWidth={picture ? stage : 0} />}
+        {light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} reading={reading} />}
       </div>
     </>
   );

@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Field, type Look } from '../src/art/field';
-import { GROUND_IMAGE_CALM, groundColumn, groundReach, READING_COLUMN } from '../src/art/ground';
+import { groundReach } from '../src/art/ground';
 
 /**
  * A picture in a chat reaches the stage's sides and its foot as itself (the owner, 6 Dec: it faded to black
  * toward the left, the right and the bottom). The field adds no falloff toward the stage's edges, whatever
  * the person's Reach and focus, and the stylesheet lays no fade over it there; only the top bar keeps its
- * ink. The reading column still keeps it quiet behind the text (tests/ground*.test.ts).
+ * ink. Since C3 (the owner, 13 Dec: the middle went dark and blurred) it has no column either: behind the text
+ * it is as light as beside it (its contrast: tests/picture-atmosphere.test.ts).
  */
 
 class FakeCanvas {
@@ -39,7 +40,6 @@ const STAGE = 1626;
 const aspect = W / H;
 const left = (W - STAGE) / 2 / H;
 const right = aspect - left;
-const col = groundColumn(READING_COLUMN, true, false);
 
 /** The look a picture in its own colours has as a chat's ground (Backdrop.tsx), with the person's Reach and focus. */
 const lookFor = (reach: number, focusY: number, spot = true): Look => ({
@@ -52,9 +52,8 @@ const lookFor = (reach: number, focusY: number, spot = true): Look => ({
   full: true,
   react: 0,
   spot: spot ? [0.5, focusY, groundReach(reach, true) / 100] : null,
-  imageSides: GROUND_IMAGE_CALM,
   imageColour: true,
-  column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]],
+  even: true,
 });
 
 function field(look: Look) {
@@ -97,10 +96,25 @@ describe('a picture at the edges of a chat’s stage', () => {
       expect(light(owner, x, y)).toBe(light(none, x, y));
   });
 
-  it('is as light at the stage’s sides and foot as further in, beside the column', () => {
+  it('is as light behind the text as beside it: no column, no darker middle (C3)', () => {
     const f = field(lookFor(70, 0.542));
-    // Past the column's feather (half the column, its air and its feather: 610 px from the middle).
-    const open = (READING_COLUMN / 2 + 40 + 190) / H;
+    const middle = mean(f, aspect / 2 - 0.2, aspect / 2 + 0.2, 0.15, 0.85);
+    const flankL = mean(f, left + 0.02, left + 0.2, 0.15, 0.85);
+    const flankR = mean(f, right - 0.2, right - 0.02, 0.15, 0.85);
+    expect(middle).toBeGreaterThan(0.1);
+    // The picture's own slow drift of light moves these by a few hundredths; the column of 0.3.23 held the middle at 0.45.
+    expect(middle / flankL).toBeGreaterThan(0.94);
+    expect(middle / flankR).toBeGreaterThan(0.94);
+    expect(middle / flankL).toBeLessThan(1.06);
+    expect(middle / flankR).toBeLessThan(1.06);
+    // And no darker foot under the dock.
+    const foot = mean(f, aspect / 2 - 0.2, aspect / 2 + 0.2, 0.86, 1);
+    expect(foot / middle).toBeGreaterThan(0.94);
+  });
+
+  it('is as light at the stage’s sides and foot as further in', () => {
+    const f = field(lookFor(70, 0.542));
+    const open = 0.4;
     const innerL = mean(f, left + 0.06, aspect / 2 - open - 0.01, 0.35, 0.75);
     const innerR = mean(f, aspect / 2 + open + 0.01, right - 0.06, 0.35, 0.75);
     expect(innerL).toBeGreaterThan(0.1);
@@ -139,6 +153,37 @@ describe('a picture at the edges of a chat’s stage', () => {
     expect(css).toMatch(/(^|\s)\.bg-mini-ground::after \{\s*content: '';/);
     const tsx = readFileSync(new URL('../src/features/settings/Background.tsx', import.meta.url), 'utf8');
     expect(tsx).toContain('{!bandHidden(cfg, true) && (');
+  });
+
+  it('lays code blocks and tables over it as dark panels with a little of the picture through; an edit’s diff stays solid (C3 round 2)', () => {
+    const css = readFileSync(new URL('../src/features/timeline/timeline.css', import.meta.url), 'utf8');
+    const rule = (sel: string) => {
+      const at = css.indexOf(`${sel} {`);
+      expect(at, sel).toBeGreaterThan(-1);
+      return css.slice(at, css.indexOf('}', at));
+    };
+    // In solid ink they read as holes cut in the even picture: 80% of the same ink, no blur, no second line.
+    const cb = rule(':root[data-picture] .tl-content .cb');
+    expect(cb).toContain('--well-solid: color-mix(in srgb, color-mix(in srgb, #000 28%, var(--sheet)) 80%, transparent);');
+    expect(cb).toContain('background-color: var(--well-solid);');
+    expect(rule(':root[data-picture] .tl-content .md-tablewrap')).toContain('color-mix(in srgb, color-mix(in srgb, #000 20%, var(--sheet)) 80%, transparent)');
+    for (const sel of [':root[data-picture] .tl-content .cb', ':root[data-picture] .tl-content .md-tablewrap']) expect(rule(sel)).not.toMatch(/backdrop-filter|filter|border|box-shadow/);
+    // A diff's line numbers stick over its code: its well stays solid.
+    expect(css).not.toContain(':root[data-picture] .tl-content .dv');
+    // On the plain sheet nothing changes.
+    expect(rule('.tl-content .cb')).toContain('background-color: color-mix(in srgb, #000 28%, var(--sheet));');
+  });
+
+  it('keeps the code’s words as they read on ink: the dimmest within 5% over the brightest picture behind the panel', () => {
+    const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const L = (rgb: number[]) => 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+    // A comment (code.css `--syn-comment`, mixed in oklab: 111, 110, 106) on the ink (#0c0c0e with 28% black), and
+    // on the panel over the brightest picture behind the column (41 of 255, tests/picture-atmosphere.test.ts).
+    const comment = L([111, 110, 106]);
+    const ink = [12, 12, 14].map((v) => v * 0.72);
+    const panel = ink.map((v) => v * 0.8 + 41 * 0.2);
+    const on = (bg: number[]) => (comment + 0.05) / (L(bg) + 0.05);
+    expect(on(panel)).toBeGreaterThan(on(ink) * 0.95);
   });
 
   it('lays no ink above the dock while the reader is up the conversation (the owner, 9 Dec: a dark box round "Jump to latest")', () => {

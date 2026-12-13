@@ -1,50 +1,30 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BAND_REACH, WAIT_REACH, WAIT_STEPS } from '../src/art/field';
-import { GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, PICTURE_WASH, PICTURE_WASH_IN, PICTURE_WASH_LEVEL, PICTURE_WASH_LIFT, PICTURE_WASH_TONE, pictureWash, READING_COLUMN } from '../src/art/ground';
+import { GROUND_IMAGE_DITHER, GROUND_IMAGE_LIFT, GROUND_IMAGE_TONE } from '../src/art/ground';
 
 /**
  * Desk round 15 (`cook/briefs/desk-r15.md`, the r24 critic): the owner's picture in a chat, the waiting band, "Show
  * all" on a plan, and the band's lower corners.
  */
 const read = (p: string) => readFileSync(p, 'utf8');
-const smooth = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
-/** The share of a picture's light the wash lets through at `x` px from the stage's centre (the field's `columnAt`). */
-const through = (col: readonly number[], x: number) => 1 - col[2] * (1 - smooth((Math.abs(x) - col[0] / 2) / col[1]));
 
 describe('the owner’s picture in a chat (Dither style)', () => {
-  it('is one wide wash: it starts inside the text and is whole late in the flank, at 1280, 1440 and 1920', () => {
-    for (const stage of [986, 1146, 1626]) {
-      const col = pictureWash(READING_COLUMN, stage);
-      const text = READING_COLUMN / 2;
-      expect(col[0] / 2).toBeCloseTo(text - PICTURE_WASH_IN, 6);
-      // Whole before the stage's side, and at least 220 px of feather (73 at 1440 before: a hard edge at x 1290).
-      expect(col[0] / 2 + col[1]).toBeLessThan(stage / 2);
-      expect(col[1]).toBeGreaterThan(220);
-      // No step: the light changes by at most a sixth of its range over any 24 px (the old feather: half).
-      let worst = 0;
-      for (let x = 0; x < stage / 2 - 24; x += 2) worst = Math.max(worst, Math.abs(through(col, x + 24) - through(col, x)));
-      expect(worst / PICTURE_WASH).toBeLessThan(1 / 6);
-      expect(col[3]).toBe(GROUND_IMAGE_FOOT);
-    }
-    // Unknown stage: whole as far out as the old widest feather reached.
-    const any = pictureWash(READING_COLUMN, 0);
-    expect(any[0] / 2 + any[1]).toBe(READING_COLUMN / 2 + 24 + 190);
-  });
-
-  it('keeps more of its colour, fine tone behind the text, and a level that holds the stage near 20 of 255', () => {
-    expect(PICTURE_WASH).toBeGreaterThan(GROUND_IMAGE_DEPTH);
-    expect(PICTURE_WASH_LIFT).toBeGreaterThan(1);
-    expect(PICTURE_WASH_TONE).toBe(255);
-    expect(PICTURE_WASH_LEVEL).toBeLessThan(0.5);
-  });
-
-  it('only a chat’s Dither picture gets it: the Settings miniature keeps its column, a picture in its own colours keeps its chroma', () => {
+  // Round 15 made it one wide wash behind the text; since C3 (13 Dec) a chat's picture has no wash and no column at all.
+  it('has no wash: one even picture, its colour kept and fine tone in its darkest light, the miniature the same', () => {
+    const ground = read('src/art/ground.ts');
+    expect(ground).not.toContain('pictureWash');
+    expect(ground).not.toContain('PICTURE_WASH');
+    expect(GROUND_IMAGE_LIFT).toBeGreaterThan(1);
+    expect(GROUND_IMAGE_TONE).toBe(255);
+    // C3 round 2: each cell keeps a share of its step over the tone, over the whole stage alike. Measured behind the
+    // column (cook/harness/c3.mjs, the owner's picture at 1440): a line's spread 5.95 at the whole step, 4.22 at 0.4
+    // (Soft, the picture itself: 4.15); the grain between neighbours 2.93 and 1.31 (Soft 0.91). Still cells, never tone.
+    expect(GROUND_IMAGE_DITHER).toBeGreaterThan(0.25);
+    expect(GROUND_IMAGE_DITHER).toBeLessThan(0.6);
     const src = read('src/art/Backdrop.tsx');
-    expect(src).toContain('const wash = tonal && !mini;');
-    expect(src).toContain("column={mini ?? (wash ? pictureWash(reading, stageWidth) : groundColumn(reading, wantsImage, narrow, stageWidth))}");
-    expect(src).toContain("{...(wash ? { imageTone: PICTURE_WASH_TONE, ...(cfg.colour !== 'image' ? { imageLift: PICTURE_WASH_LIFT } : null) } : null)}");
-    // Home's field has no column, and so no wash.
+    expect(src).toContain("{...(tonal ? { imageTone: GROUND_IMAGE_TONE, imageDither: GROUND_IMAGE_DITHER, ...(cfg.colour !== 'image' ? { imageLift: GROUND_IMAGE_LIFT } : null) } : null)}");
+    // Home's field draws it as it always did.
     const home = src.slice(src.indexOf('const homePicture'));
     expect(home).not.toContain('imageLift');
     expect(home).not.toContain('imageTone');
