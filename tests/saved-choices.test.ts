@@ -149,7 +149,7 @@ describe('a saved model the agent no longer lists', () => {
     const list = visibleModels('codex', models, {}, 'gpt-5-codex');
     expect(list.map((m) => m.id)).toContain('gpt-5-codex');
     const saved = list.find((m) => m.id === 'gpt-5-codex')!;
-    expect(saved.name).toBe('GPT-5-Codex');
+    expect(saved.name).toBe('GPT-5 Codex');
     expect(saved.description).toBeUndefined();
   });
   it('adds nothing when the saved model is listed or none is saved', () => {
