@@ -8,6 +8,7 @@ import { watchAwake, watchPhoneAwake } from './core/awake';
 import { setThumbHost, type ThumbHost } from './services/thumbs';
 import { setDiskHost, type DiskHost } from './services/disk';
 import { registerUpdates, type UpdateHost } from './services/update';
+import { registerAgentUpdates } from './services/agent-updates';
 import { bootMark } from './util/boot';
 
 /**
@@ -225,6 +226,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const bridge = attachBridge(server, { host: canonical });
   custom = customOf(bridge.app);
   registerUpdates(bridge.app, opts.updates);
+  // The agents' CLIs: installed only by the desktop app that updates itself (services/agent-updates.ts).
+  registerAgentUpdates(bridge.app, { supported: !!opts.updates && (process.platform === 'win32' || process.platform === 'darwin') });
   setThumbHost(bridge.app, opts.thumbs);
   setDiskHost(bridge.app, opts.disk);
   bootMark('server:bridge');

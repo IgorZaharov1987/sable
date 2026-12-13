@@ -894,6 +894,12 @@ export const checkForUpdate = () =>
     if (state.status === 'idle') useStore.getState().toast('Sable is up to date', 'success');
     else if (state.status === 'error') useStore.getState().toast(state.error || 'The check failed', 'error');
   }).catch(fail);
+/** "Update now" for an agent's CLI (Settings › About): npm's latest, installed where Sable may. */
+export const runAgentUpdate = (provider: ProviderId) =>
+  bridge.call('agentUpdate.run', { provider }).then((state) => {
+    useStore.setState((s) => ({ agentUpdates: { ...s.agentUpdates, [provider]: state } }));
+    if (state.status === 'idle') useStore.getState().toast(`${state.current ? `Version ${state.current} is` : 'It is'} the newest`, 'success');
+  }).catch(fail);
 /** Installs the downloaded release and restarts Sable (while agents work: once they are done). */
 export const installUpdate = () => bridge.call('update.install', {}).then(setUpdate).catch(fail);
 /** Restarts into the update now, whatever still works: the person read what that ends. */

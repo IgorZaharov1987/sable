@@ -270,6 +270,19 @@ const BROWSER_NAMESPACE_DESCRIPTION = "Tools that work the page open in Sable's 
 /** Codex's asks for approval (not its questions, which always wait for the person). */
 const ASKS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval', 'execCommandApproval', 'applyPatchApproval']);
 
+/**
+ * While npm replaces the Codex CLI (services/agent-updates.ts), no app-server starts: a start waits for
+ * the install (bounded), so a message sent meanwhile waits and goes, never fails on a half-written binary.
+ */
+let codexHold: Promise<unknown> | undefined;
+const CODEX_HOLD_MS = 6 * 60_000;
+export function holdCodexStarts(work: Promise<unknown>) {
+  const held = work.catch(() => {}).finally(() => {
+    if (codexHold === held) codexHold = undefined;
+  });
+  codexHold = held;
+}
+
 export class CodexProvider implements Provider {
   readonly id = 'codex' as const;
   readonly name = 'Codex';
@@ -397,6 +410,48 @@ export class CodexProvider implements Provider {
     void this.closingRpc.catch(() => {});
   }
 
+  /** Whether anything of this account's Codex works now: a turn (a chat's, a turn check's, a delegated child's), a title, a start, a sign-in, a request. */
+  holdsWork(): boolean {
+    if (this.disposed) return false;
+    if (this.starting || this.pendingLogin || this.titleThreads.size || this.delegateProcesses.size || this.mcpLoading || this.limitsRun || this.rpc?.inFlight) return true;
+    for (const s of this.attached.keys()) if (s.turnActive) return true;
+    return false;
+  }
+
+  /**
+   * For an update of the CLI (services/agent-updates.ts): lets go of the app-server when nothing of it
+   * works. Chats at rest load their thread again with their next message, as after an idle stop. False
+   * when anything holds it (nothing is closed then).
+   */
+  async releaseForUpdate(): Promise<boolean> {
+    if (this.holdsWork()) return false;
+    const rpc = this.rpc;
+    if (rpc) {
+      for (const [s, owner] of this.attached) {
+        if (owner !== rpc) continue;
+        this.attached.delete(s);
+        s.letGo();
+      }
+      this.ctx.log('[codex] stopping the app-server for an update');
+      this.rpc = null;
+      this.stopping = rpc;
+      clearTimeout(this.idleTimer);
+      this.closingRpc = rpc.close(undefined, 'idle').finally(() => { this.closingRpc = undefined; });
+    }
+    await this.closingRpc?.catch(() => {});
+    return true;
+  }
+
+  /** The CLI's version is read again (after an update). */
+  forgetVersion() {
+    this.versionCache = undefined;
+  }
+
+  /** The CLI's version as `codex --version` says it (kept until `forgetVersion`); starts no app-server. */
+  async cliVersion(): Promise<string | undefined> {
+    return (await this.version(true)).version;
+  }
+
   /** Called by a session when it closes: the last one lets the app-server go soon. */
   sessionClosed() {
     if (this.sessions.size === 0) this.armIdle(LAST_SESSION_STOP_MS);
@@ -413,6 +468,7 @@ export class CodexProvider implements Provider {
     // time must still be able to start the shared app-server itself.
     if (!this.rpc?.alive && ['caps', 'limits', 'status', 'history'].includes(reason)) await authGate.beforeRead();
     if (this.closingRpc) await this.closingRpc;
+    if (codexHold && !this.rpc?.alive) await Promise.race([codexHold, new Promise((r) => setTimeout(r, CODEX_HOLD_MS).unref?.())]);
     if (this.disposed) throw new Error('Codex provider is shut down');
     this.lastUse = Date.now();
     if (this.rpc?.alive) return this.rpc;
@@ -1607,6 +1663,13 @@ class CodexSession implements ProviderSession {
   abortPrompts() {
     for (const ac of this.prompts.values()) ac.abort();
     this.prompts.clear();
+  }
+
+  /** The app-server is let go at rest (an update of the CLI): the next message loads the thread again. Nothing is said in the chat. */
+  letGo() {
+    this.loaded = false;
+    this.loadEpoch++;
+    if (this.provider.sessions.get(this.threadId) === this) this.provider.sessions.delete(this.threadId);
   }
 
   async terminateDelegate() {

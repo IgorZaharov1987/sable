@@ -12,6 +12,7 @@ import {
   type AccountCap,
   type AgentHandover,
   type UpdateState,
+  type AgentUpdate,
   type AccountInfo,
   type AuthState,
   type AppState,
@@ -380,6 +381,8 @@ export class App {
   private readonly conversationCopies: ConversationCopies;
   /** Updates of the desktop app (`services/update.ts`), when the shell can install them. */
   updates?: { readonly installing?: boolean; state: UpdateState; dispose(): void };
+  /** The agents' CLIs kept current (services/agent-updates.ts). */
+  agentUpdates?: { readonly provider: ProviderId; state: AgentUpdate; run(asked: boolean): Promise<AgentUpdate>; dispose(): void }[];
   private listeners = new Set<(e: BridgeEvent) => void>();
   private handlers = new Map<string, Handler<RpcName>>();
   private quiet: boolean;
@@ -7107,7 +7110,54 @@ export class App {
       // Read last, after the awaits: every later change reaches the window as an event.
       prompts: pendingPrompts(this.sessions.values()),
       ...(this.updates ? { update: this.updates.state } : {}),
+      ...(this.agentUpdates ? { agentUpdates: this.agentUpdates.map((u) => u.state) } : {}),
     };
+  }
+
+  // ── an agent's CLI kept current (services/agent-updates.ts) ──
+
+  /** Every live instance of an agent: the default account's and each extra account's. */
+  agentProviders(id: ProviderId): Provider[] {
+    const out: Provider[] = [];
+    const base = this.providers.get(id);
+    if (base) out.push(base);
+    for (const p of this.instances.values()) if (p.id === id && !out.includes(p)) out.push(p);
+    return out;
+  }
+
+  /** A chat of that agent works or is about to: a turn, a start, background work, commands. */
+  agentBusy(id: ProviderId): boolean {
+    for (const rt of this.sessions.values()) {
+      if (rt.meta.provider !== id) continue;
+      const st = rt.meta.status;
+      if (st === 'running' || st === 'starting' || st === 'awaiting' || rt.turnActive || (rt.meta.background ?? 0) > 0 || (rt.meta.commands ?? 0) > 0 || this.opening.has(rt.id)) return true;
+    }
+    return false;
+  }
+
+  /** The models every account of the agent lists (asked again when `fresh`: an update of its CLI), its account-wide answers. */
+  async agentModels(id: ProviderId, fresh: boolean): Promise<ModelInfo[]> {
+    const seen = new Map<string, ModelInfo>();
+    for (const a of this.accountList(id)) {
+      const caps = fresh ? await this.capsFast(id, undefined, a.id, true).catch(() => undefined) : this.cachedCaps(id, a.id);
+      for (const m of caps?.models ?? []) if (!seen.has(m.id)) seen.set(m.id, m);
+    }
+    if (fresh) {
+      // The folders of open chats of that agent too, so their menus list the new models at once.
+      const folders = new Map<string, { acc: string; cwd: string }>();
+      for (const rt of this.sessions.values()) {
+        if (rt.meta.provider !== id || rt.id.startsWith('sub-')) continue;
+        const acc = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+        folders.set(JSON.stringify([acc, rt.meta.cwd]), { acc, cwd: rt.meta.cwd });
+      }
+      for (const { acc, cwd } of folders.values()) await this.capsFast(id, cwd, acc, true).catch(() => undefined);
+    }
+    return [...seen.values()];
+  }
+
+  /** The agent's info (its CLI's version) to every window again. */
+  async reannounce(id: ProviderId) {
+    await this.emitProvider(id).catch(() => undefined);
   }
 
   /**

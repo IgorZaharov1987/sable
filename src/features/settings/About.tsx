@@ -1,11 +1,11 @@
-import type { ProviderId } from '@shared/protocol';
+import type { AgentUpdate, ProviderId } from '@shared/protocol';
 import { DitherField } from '@/art/DitherField';
 import { LogoMark, ProviderMark, PROVIDER_NAME, Wordmark } from '@/art/Logo';
 import { connectableAgents, planLabel, signedInAccount } from '@/features/connect/plan';
-import { checkForUpdate, installUpdate, restartNow, setSettings } from '@/state/actions';
+import { checkForUpdate, installUpdate, restartNow, runAgentUpdate, setSettings } from '@/state/actions';
 import { waitChats, waitLabel } from '@/features/sidebar/update-wait';
 import { useStore } from '@/state/store';
-import { Spinner } from '@/ui';
+import { Spinner, Switch } from '@/ui';
 import { tildePath } from '@/lib/format';
 import { Card, CodeChip, Row } from './parts';
 import { customized, useCustom } from '@/features/customize/custom-store';
@@ -21,6 +21,10 @@ export function About() {
   const conn = useStore((s) => s.conn);
   const setUi = useStore((s) => s.setUi);
   const custom = customized(useCustom());
+  const agentUpdates = useStore((s) => s.agentUpdates);
+  const autoAgents = useStore((s) => s.settings.updateAgents !== false);
+  // The switch only where Sable keeps an agent current itself (the desktop app).
+  const keepsAgents = !!agentUpdates && Object.values(agentUpdates).some((u) => u && u.status !== 'unsupported');
   // Whatever agents the bridge reports, Claude Code and Codex first; any other (OpenCode) only where it is installed.
   const agents: ProviderId[] = [...connectableAgents(providers), ...(Object.keys(providers) as ProviderId[]).filter((id) => !connectableAgents(providers).includes(id) && providers[id]?.installed)];
 
@@ -56,10 +60,18 @@ export function About() {
                 </span>
               }
             >
-              <span className="about-val num">{!p ? 'Checking' : !p.installed ? 'Not installed' : [plan, p.version && `Version ${p.version}`].filter(Boolean).join(' · ') || 'Installed'}</span>
+              <span className="about-val about-upd">
+                <span className="num">{!p ? 'Checking' : !p.installed ? 'Not installed' : [plan, p.version && `Version ${p.version}`].filter(Boolean).join(' · ') || 'Installed'}</span>
+                {p?.installed && <AgentState u={agentUpdates?.[id]} provider={id} />}
+              </span>
             </Row>
           );
         })}
+        {keepsAgents && (
+          <Row label="Update agents automatically">
+            <Switch label="Update agents automatically" checked={autoAgents} onChange={(updateAgents) => setSettings({ updateAgents })} />
+          </Row>
+        )}
       </Card>
 
       <Card title="This computer">
@@ -95,6 +107,64 @@ export function About() {
     </div>
   );
 }
+
+/**
+ * An agent's CLI as Sable keeps it current (services/agent-updates.ts), after its version on the row:
+ * a word for where it stands and the one thing to do next. Nothing where Sable does not look (a dev
+ * bridge, an agent it does not update).
+ */
+function AgentState({ u, provider }: { u: AgentUpdate | undefined; provider: ProviderId }) {
+  if (!u || u.status === 'unsupported') return null;
+  const now = (
+    <button type="button" className="btn btn-sm" onClick={() => void runAgentUpdate(provider)}>
+      Update now
+    </button>
+  );
+  switch (u.status) {
+    case 'checking':
+      return (
+        <span className="about-agent-state">
+          <Spinner size={13} />
+          Checking
+        </span>
+      );
+    case 'updating':
+      return (
+        <span className="about-agent-state">
+          <Spinner size={13} />
+          <span className="num">Updating to {u.latest}</span>
+        </span>
+      );
+    case 'updated':
+      return <span className="about-agent-state num">Updated to {u.latest ?? u.current}</span>;
+    case 'available':
+      return (
+        <>
+          <span className="about-agent-state num">{u.latest} available</span>
+          {now}
+        </>
+      );
+    case 'manual':
+      return (
+        <>
+          <span className="about-agent-state num">{u.latest} available</span>
+          {u.command && <CodeChip text={u.command} />}
+        </>
+      );
+    case 'error':
+      return (
+        <>
+          <span className="about-agent-state about-upd-error">Could not update: {lower(u.error ?? 'npm did not finish.')}</span>
+          {now}
+        </>
+      );
+    default:
+      return <span className="about-agent-state">Up to date</span>;
+  }
+}
+
+/** A reason after "Could not update:" reads on in the sentence ("Codex is running…" keeps its name). */
+const lower = (s: string) => (/^(Codex|Claude|OpenCode|npm)/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
 /** Updates of the desktop app: where it stands, and the one thing to do next. Hidden where Sable cannot update itself. */
 function Updates() {

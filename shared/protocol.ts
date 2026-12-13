@@ -2002,6 +2002,8 @@ export interface AppSettings {
   moveContext?: 'summary' | 'whole';
   /** Per account (`${provider}:${accountId}`): carry on with credits or extra usage at a limit, before the next account. Absent means off. */
   creditsAtLimit?: Record<string, boolean>;
+  /** Keep the agents' CLIs current by themselves (server/services/agent-updates.ts: Codex, in the desktop app, when no Codex work runs). Absent means on. */
+  updateAgents?: boolean;
   /** A notification when a window of an account at its limit resets. Absent means off. */
   notifyLimitReset?: boolean;
   /**
@@ -2202,6 +2204,8 @@ export interface AppState {
   prompts?: PendingPrompts;
   /** Updates of the desktop app (absent in older bridges and where Sable cannot update itself). */
   update?: UpdateState;
+  /** The agents' CLIs kept current (absent in older bridges). */
+  agentUpdates?: AgentUpdate[];
 }
 
 /**
@@ -2238,6 +2242,29 @@ export interface UpdateState {
   error?: string;
   /** When the releases were last asked (ms). */
   checkedAt?: number;
+}
+
+/**
+ * An agent's CLI kept current (server/services/agent-updates.ts; Codex only so far: Claude Code updates
+ * itself). `unsupported`: a dev or standalone bridge, where Sable never installs anything; `manual`: the
+ * CLI Sable runs is not npm's global package, so `command` says what to run; `available`: a newer
+ * version waits for the agent's work to end (or for "Update now" with `AppSettings.updateAgents` off).
+ */
+export interface AgentUpdate {
+  provider: ProviderId;
+  status: 'unsupported' | 'idle' | 'checking' | 'available' | 'updating' | 'updated' | 'error' | 'manual';
+  /** The CLI's version as it answers `--version`. */
+  current?: string;
+  /** npm's latest, when it is newer than `current` (or the version an update went to). */
+  latest?: string;
+  /** Where Sable does not update it: the command that does. */
+  command?: string;
+  /** Why the last update failed, in a plain sentence. */
+  error?: string;
+  /** When npm was last asked (ms). */
+  checkedAt?: number;
+  /** When it tries again by itself after a failure (ms). */
+  retryAt?: number;
 }
 
 /** The prompts open across all sessions (the triage deck); later changes arrive as `permission.*` / `question.*` events. */
@@ -2289,6 +2316,7 @@ export type BridgeEvent =
   | { type: 'term.data'; termId: string; data: string; stream: 'out' | 'err' }
   | { type: 'term.exit'; termId: string; code: number | null }
   | { type: 'toast'; level: 'info' | 'success' | 'error'; text: string }
+  | { type: 'agentUpdate.state'; state: AgentUpdate }
   /** The agent's browser tool needs the session's Browser tab: answer with `browser.respond`. */
   | { type: 'browser.request'; request: BrowserRequest }
   /** Devices changed in a way the bridge saw (an emulator started, booted, stopped or failed). */
@@ -3188,6 +3216,8 @@ export interface RpcMethods {
   'session.setUltracode': { params: { sessionId: string; on: boolean }; result: { ok: boolean } };
   /** Persistent on or off (`SessionMeta.persistent`): refused where the chat's model does not offer it; the agent takes it with the next message. */
   'session.setPersistent': { params: { sessionId: string; on: boolean }; result: { ok: boolean } };
+  /** "Update now" in Settings › About: asks npm for the agent's latest CLI and installs it when it is newer (where Sable may). */
+  'agentUpdate.run': { params: { provider: ProviderId }; result: AgentUpdate };
   'session.rename': { params: { sessionId: string; title: string }; result: { ok: boolean } };
   'session.update': { params: { sessionId: string; patch: Pick<Partial<SessionMeta>, 'pinned' | 'archived' | 'unread' | 'muted'> }; result: { ok: boolean } };
   'session.close': { params: { sessionId: string; remove?: boolean }; result: { ok: boolean } };

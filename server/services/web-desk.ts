@@ -112,6 +112,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.setFast': no(SPENDS),
   'session.setSpeed': yes("A speed word of the chat's caps; costs quota as the desktop's own speed row does, nothing more."),
   'session.setUltracode': yes("On or off, for a chat this link opened: Claude Code's ultracode makes a turn do more work, so it costs quota as the desktop's own switch and the speed row do; what the agent may do without asking does not change; webSteerRefusal."),
+  'agentUpdate.run': no("Installing an agent's CLI stays on the desktop."),
   'session.setPersistent': yes("On or off, for a chat this link opened whose model offers it: Persistent makes a turn work longer, so it costs quota as ultracode and the speed row do; what the agent may do without asking does not change; webSteerRefusal."),
   'session.rename': yes('Cosmetic: a title of at most 200 characters.'),
   'session.update': yes('Pinned, archived and unread only (narrow keeps no other key).'),

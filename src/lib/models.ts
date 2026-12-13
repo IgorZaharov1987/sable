@@ -1,4 +1,5 @@
 import type { Effort, ModelInfo, ProviderId } from '@shared/protocol';
+import { gptName } from '@shared/model-name';
 
 // ───────────────────────── reasoning effort ─────────────────────────
 
@@ -38,15 +39,8 @@ const VERSION = /\d+(?:\.\d+)*/;
 /** "Opus 5.5" or "GPT-6.1 Terra": up to three words with a version number in them, nothing else. */
 const VERSIONED_NAME = /^[A-Za-z][\w-]*(?:[ -][\w.-]*\w){0,2}$/;
 
-/**
- * GPT names in one family: Codex says "GPT-6.3-Astra" for one model and "GPT-6.1 Terra" for the next;
- * the menu reads "GPT-6.3 Astra", "GPT-6.1 Terra": the version on GPT with a hyphen, as OpenAI writes
- * "GPT-5", and the model's own name after a space ("GPT-5.3-Codex-Spark" → "GPT-5.3 Codex Spark").
- */
-export function gptName(name: string): string {
-  const m = /^GPT-(\d+(?:\.\d+)*)-([A-Za-z][\w-]*)$/.exec(name);
-  return m ? `GPT-${m[1]} ${m[2].replace(/-/g, ' ')}` : name;
-}
+/** GPT names in one family ("GPT-6.3-Astra" → "GPT-6.3 Astra"; shared/model-name.ts). */
+export { gptName };
 
 /** The key a model's visibility override is stored under in `AppSettings.modelVisibility`. */
 export const visibilityKey = (provider: ProviderId, modelId: string) => `${provider}:${modelId}`;
