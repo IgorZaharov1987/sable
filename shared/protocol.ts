@@ -2002,7 +2002,7 @@ export interface AppSettings {
   moveContext?: 'summary' | 'whole';
   /** Per account (`${provider}:${accountId}`): carry on with credits or extra usage at a limit, before the next account. Absent means off. */
   creditsAtLimit?: Record<string, boolean>;
-  /** Keep the agents' CLIs current by themselves (server/services/agent-updates.ts: Codex, in the desktop app, when no Codex work runs). Absent means on. */
+  /** Keep Codex up to date by itself (server/services/agent-updates.ts: Sable's own copy of a newer Codex, in the desktop app). Absent means on. */
   updateAgents?: boolean;
   /** A notification when a window of an account at its limit resets. Absent means off. */
   notifyLimitReset?: boolean;
@@ -2246,20 +2246,20 @@ export interface UpdateState {
 
 /**
  * An agent's CLI kept current (server/services/agent-updates.ts; Codex only so far: Claude Code updates
- * itself). `unsupported`: a dev or standalone bridge, where Sable never installs anything; `manual`: the
- * CLI Sable runs is not npm's global package, so `command` says what to run; `available`: a newer
- * version waits for the agent's work to end (or for "Update now" with `AppSettings.updateAgents` off).
+ * itself). Sable keeps its own copy of a newer Codex in its data folder and starts new Codex processes
+ * from the newest verified binary; nothing of the person's install is touched. `unsupported`: a dev or
+ * standalone bridge, which never fetches anything.
  */
 export interface AgentUpdate {
   provider: ProviderId;
-  status: 'unsupported' | 'idle' | 'checking' | 'available' | 'updating' | 'updated' | 'error' | 'manual';
-  /** The CLI's version as it answers `--version`. */
+  status: 'unsupported' | 'idle' | 'checking' | 'getting' | 'error';
+  /** The version new processes start with. */
   current?: string;
-  /** npm's latest, when it is newer than `current` (or the version an update went to). */
+  /** Where that version comes from: Sable's own copy, or the person's own install. */
+  source?: 'own' | 'global';
+  /** The version being fetched (`getting`) or that could not be fetched (`error`). */
   latest?: string;
-  /** Where Sable does not update it: the command that does. */
-  command?: string;
-  /** Why the last update failed, in a plain sentence. */
+  /** Why the last fetch failed, in a plain sentence. */
   error?: string;
   /** When npm was last asked (ms). */
   checkedAt?: number;
@@ -3216,7 +3216,7 @@ export interface RpcMethods {
   'session.setUltracode': { params: { sessionId: string; on: boolean }; result: { ok: boolean } };
   /** Persistent on or off (`SessionMeta.persistent`): refused where the chat's model does not offer it; the agent takes it with the next message. */
   'session.setPersistent': { params: { sessionId: string; on: boolean }; result: { ok: boolean } };
-  /** "Update now" in Settings › About: asks npm for the agent's latest CLI and installs it when it is newer (where Sable may). */
+  /** "Check now" in Settings › About: asks npm for the agent's latest CLI and fetches Sable's own copy of it when it is newer. */
   'agentUpdate.run': { params: { provider: ProviderId }; result: AgentUpdate };
   'session.rename': { params: { sessionId: string; title: string }; result: { ok: boolean } };
   'session.update': { params: { sessionId: string; patch: Pick<Partial<SessionMeta>, 'pinned' | 'archived' | 'unread' | 'muted'> }; result: { ok: boolean } };

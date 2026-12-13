@@ -72,41 +72,76 @@ export function killTree(child: ChildProcess) {
 
 // ── binary resolution ──
 
-function winTarget(): { pkg: string; triple: string } | null {
-  if (process.arch === 'x64') return { pkg: 'codex-win32-x64', triple: 'x86_64-pc-windows-msvc' };
-  if (process.arch === 'arm64') return { pkg: 'codex-win32-arm64', triple: 'aarch64-pc-windows-msvc' };
+/** The platform package and folder a Codex npm install keeps its native binary in (its optional dependencies). */
+export function codexTarget(platform: NodeJS.Platform = process.platform, arch: string = process.arch): { pkg: string; triple: string; exe: string } | null {
+  const a = arch === 'x64' ? 'x64' : arch === 'arm64' ? 'arm64' : null;
+  if (!a) return null;
+  if (platform === 'win32') return { pkg: `codex-win32-${a}`, triple: a === 'x64' ? 'x86_64-pc-windows-msvc' : 'aarch64-pc-windows-msvc', exe: 'codex.exe' };
+  if (platform === 'darwin') return { pkg: `codex-darwin-${a}`, triple: a === 'x64' ? 'x86_64-apple-darwin' : 'aarch64-apple-darwin', exe: 'codex' };
+  if (platform === 'linux') return { pkg: `codex-linux-${a}`, triple: a === 'x64' ? 'x86_64-unknown-linux-musl' : 'aarch64-unknown-linux-musl', exe: 'codex' };
   return null;
 }
 
 /**
- * On Windows `codex` is an npm shim (cmd → node codex.js → codex.exe). Spawning the
- * shim through a shell leaves a cmd/node/exe chain whose leaf survives a plain kill,
- * so resolve the native binary the launcher would run and spawn it directly.
+ * The native binary of the Codex npm package installed under `prefix` (the global prefix, whose
+ * `node_modules` npm keeps beside its `codex.cmd`, or one of Sable's own copies: `npm install --prefix`
+ * lays them out the same way), the way the package's own launcher finds it. Null when there is none.
  */
-export function resolveCodexCommand(args: string[], extraEnv?: Record<string, string>): CodexCommand {
+export function vendorIn(prefix: string, platform: NodeJS.Platform = process.platform, arch: string = process.arch): string | null {
+  const target = codexTarget(platform, arch);
+  if (!target) return null;
+  const pkgRoot = path.join(prefix, 'node_modules', '@openai', 'codex');
+  const candidates = [
+    path.join(pkgRoot, 'node_modules', '@openai', target.pkg, 'vendor', target.triple, 'bin', target.exe),
+    path.join(prefix, 'node_modules', '@openai', target.pkg, 'vendor', target.triple, 'bin', target.exe),
+    path.join(pkgRoot, 'vendor', target.triple, 'bin', target.exe),
+  ];
+  return candidates.find((c) => existsSync(c)) ?? null;
+}
+
+/**
+ * Sable's own copy of Codex (services/agent-updates.ts), set while it is the newest verified binary:
+ * every NEW Codex process starts from it. Processes already running keep the binary they started with.
+ */
+let ownCodex: { prefix: string; exe: string; version: string } | null = null;
+export function useOwnCodex(copy: { prefix: string; exe: string; version: string } | null) {
+  ownCodex = copy;
+}
+export const ownCodexInUse = () => ownCodex;
+
+/** The markers Codex's own launcher sets for an npm-managed install, pointed at `prefix`'s package. */
+function managedEnv(env: NodeJS.ProcessEnv, prefix: string) {
+  try {
+    env.CODEX_MANAGED_PACKAGE_ROOT = realpathSync(path.join(prefix, 'node_modules', '@openai', 'codex'));
+  } catch {
+    /* ignore */
+  }
+  env.CODEX_MANAGED_BY_NPM = '1';
+}
+
+/**
+ * The command a Codex process starts with. `SABLE_CODEX_BIN` wins; then Sable's own copy while it is
+ * the newest verified binary (`useOwnCodex`; `global` leaves it out, to read the person's own CLI);
+ * then the global install. On Windows `codex` is an npm shim (cmd → node codex.js → codex.exe):
+ * spawning the shim through a shell leaves a cmd/node/exe chain whose leaf survives a plain kill, so
+ * the native binary the launcher would run is resolved and spawned directly.
+ */
+export function resolveCodexCommand(args: string[], extraEnv?: Record<string, string>, opts: { global?: boolean } = {}): CodexCommand {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extraEnv };
   const override = process.env.SABLE_CODEX_BIN;
   if (override && existsSync(override)) return { file: override, args, shell: false, env };
+  if (!opts.global && ownCodex && existsSync(ownCodex.exe)) {
+    managedEnv(env, ownCodex.prefix);
+    return { file: ownCodex.exe, args, shell: false, env };
+  }
   if (process.platform !== 'win32') return { file: 'codex', args, shell: false, env };
 
-  const target = winTarget();
   const dirs = trustedPathDirs(process.env.PATH ?? process.env.Path ?? '', 'win32');
   for (const dir of dirs) {
-    if (existsSync(path.join(dir, 'codex.cmd')) && target) {
-      const pkgRoot = path.join(dir, 'node_modules', '@openai', 'codex');
-      const candidates = [
-        path.join(pkgRoot, 'node_modules', '@openai', target.pkg, 'vendor', target.triple, 'bin', 'codex.exe'),
-        path.join(dir, 'node_modules', '@openai', target.pkg, 'vendor', target.triple, 'bin', 'codex.exe'),
-        path.join(pkgRoot, 'vendor', target.triple, 'bin', 'codex.exe'),
-      ];
-      const exe = candidates.find((c) => existsSync(c));
+    if (existsSync(path.join(dir, 'codex.cmd'))) {
+      const exe = vendorIn(dir);
       if (exe) {
-        try {
-          env.CODEX_MANAGED_PACKAGE_ROOT = realpathSync(pkgRoot);
-        } catch {
-          /* ignore */
-        }
-        env.CODEX_MANAGED_BY_NPM = '1';
+        managedEnv(env, dir);
         return { file: exe, args, shell: false, env };
       }
     }

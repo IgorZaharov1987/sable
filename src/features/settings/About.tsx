@@ -23,8 +23,8 @@ export function About() {
   const custom = customized(useCustom());
   const agentUpdates = useStore((s) => s.agentUpdates);
   const autoAgents = useStore((s) => s.settings.updateAgents !== false);
-  // The switch only where Sable keeps an agent current itself (the desktop app).
-  const keepsAgents = !!agentUpdates && Object.values(agentUpdates).some((u) => u && u.status !== 'unsupported');
+  // The switch only where Sable keeps Codex current itself (the desktop app).
+  const keepsCodex = !!agentUpdates?.codex && agentUpdates.codex.status !== 'unsupported';
   // Whatever agents the bridge reports, Claude Code and Codex first; any other (OpenCode) only where it is installed.
   const agents: ProviderId[] = [...connectableAgents(providers), ...(Object.keys(providers) as ProviderId[]).filter((id) => !connectableAgents(providers).includes(id) && providers[id]?.installed)];
 
@@ -50,12 +50,15 @@ export function About() {
         {agents.map((id) => {
           const p = providers[id];
           const plan = planLabel(signedInAccount(p)?.auth);
-          const u = agentUpdates?.[id];
+          const u = agentUpdates?.[id]?.status === 'unsupported' ? undefined : agentUpdates?.[id];
+          // The version new processes start with; where it comes from only when it is Sable's own copy.
+          const version = u?.current ?? p?.version;
+          const installed = !!p?.installed || !!u?.current;
           return (
             <Row
               key={id}
               // Why an update failed, under the agent's name: the row itself keeps one line.
-              help={p?.installed && u?.status === 'error' ? u.error : undefined}
+              help={installed && u?.status === 'error' ? u.error : undefined}
               label={
                 <span className="prov-label">
                   <ProviderMark provider={id} size={15} />
@@ -64,15 +67,15 @@ export function About() {
               }
             >
               <span className="about-val about-upd">
-                <span className="num">{!p ? 'Checking' : !p.installed ? 'Not installed' : [plan, p.version && `Version ${p.version}`].filter(Boolean).join(' · ') || 'Installed'}</span>
-                {p?.installed && <AgentState u={agentUpdates?.[id]} provider={id} />}
+                <span className="num">{!p && !u ? 'Checking' : !installed ? 'Not installed' : [plan, version && `Version ${version}`, u?.source === 'own' && "Sable's copy"].filter(Boolean).join(' · ') || 'Installed'}</span>
+                {installed && <AgentState u={u} provider={id} />}
               </span>
             </Row>
           );
         })}
-        {keepsAgents && (
-          <Row label="Update agents automatically">
-            <Switch label="Update agents automatically" checked={autoAgents} onChange={(updateAgents) => setSettings({ updateAgents })} />
+        {keepsCodex && (
+          <Row label="Keep Codex up to date">
+            <Switch label="Keep Codex up to date" checked={autoAgents} onChange={(updateAgents) => setSettings({ updateAgents })} />
           </Row>
         )}
       </Card>
@@ -118,9 +121,9 @@ export function About() {
  */
 function AgentState({ u, provider }: { u: AgentUpdate | undefined; provider: ProviderId }) {
   if (!u || u.status === 'unsupported') return null;
-  const now = (
+  const check = (
     <button type="button" className="btn btn-sm" onClick={() => void runAgentUpdate(provider)}>
-      Update now
+      Check now
     </button>
   );
   switch (u.status) {
@@ -131,38 +134,27 @@ function AgentState({ u, provider }: { u: AgentUpdate | undefined; provider: Pro
           Checking
         </span>
       );
-    case 'updating':
+    case 'getting':
       return (
         <span className="about-agent-state">
           <Spinner size={13} />
-          <span className="num">Updating to {u.latest}</span>
+          <span className="num">Getting {u.latest}</span>
         </span>
-      );
-    case 'updated':
-      return <span className="about-agent-state num">Updated to {u.latest ?? u.current}</span>;
-    case 'available':
-      return (
-        <>
-          <span className="about-agent-state num">{u.latest} available</span>
-          {now}
-        </>
-      );
-    case 'manual':
-      return (
-        <>
-          <span className="about-agent-state num">{u.latest} available</span>
-          {u.command && <CodeChip text={u.command} />}
-        </>
       );
     case 'error':
       return (
         <>
-          <span className="about-agent-state about-upd-error">Could not update</span>
-          {now}
+          <span className="about-agent-state about-upd-error num">Could not get {u.latest}</span>
+          {check}
         </>
       );
     default:
-      return <span className="about-agent-state">Up to date</span>;
+      return (
+        <>
+          <span className="about-agent-state">Up to date</span>
+          {check}
+        </>
+      );
   }
 }
 

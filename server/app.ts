@@ -7125,34 +7125,37 @@ export class App {
     return out;
   }
 
-  /** A chat of that agent works or is about to: a turn, a start, background work, commands. */
-  agentBusy(id: ProviderId): boolean {
-    for (const rt of this.sessions.values()) {
-      if (rt.meta.provider !== id) continue;
-      const st = rt.meta.status;
-      if (st === 'running' || st === 'starting' || st === 'awaiting' || rt.turnActive || (rt.meta.background ?? 0) > 0 || (rt.meta.commands ?? 0) > 0 || this.opening.has(rt.id)) return true;
-    }
-    return false;
+  /** Sable quits (`dispose` began): nothing new starts. */
+  get quitting(): boolean {
+    return this.disposed;
   }
 
-  /** The models every account of the agent lists (asked again when `fresh`: an update of its CLI), its account-wide answers. */
-  async agentModels(id: ProviderId, fresh: boolean): Promise<ModelInfo[]> {
+  /** The models every account of the agent listed last (its account-wide answers). */
+  agentModels(id: ProviderId): ModelInfo[] {
     const seen = new Map<string, ModelInfo>();
-    for (const a of this.accountList(id)) {
-      const caps = fresh ? await this.capsFast(id, undefined, a.id, true).catch(() => undefined) : this.cachedCaps(id, a.id);
-      for (const m of caps?.models ?? []) if (!seen.has(m.id)) seen.set(m.id, m);
-    }
-    if (fresh) {
-      // The folders of open chats of that agent too, so their menus list the new models at once.
-      const folders = new Map<string, { acc: string; cwd: string }>();
-      for (const rt of this.sessions.values()) {
-        if (rt.meta.provider !== id || rt.id.startsWith('sub-')) continue;
-        const acc = rt.meta.accountId ?? DEFAULT_ACCOUNT;
-        folders.set(JSON.stringify([acc, rt.meta.cwd]), { acc, cwd: rt.meta.cwd });
-      }
-      for (const { acc, cwd } of folders.values()) await this.capsFast(id, cwd, acc, true).catch(() => undefined);
-    }
+    for (const a of this.accountList(id)) for (const m of this.cachedCaps(id, a.id)?.models ?? []) if (!seen.has(m.id)) seen.set(m.id, m);
     return [...seen.values()];
+  }
+
+  /**
+   * The accounts of the agent whose instance `idle` says has no process read their models again now
+   * (a new binary of the agent's CLI answers them), account-wide and for the folders of their open chats.
+   * An account whose process runs keeps its list until that process starts again.
+   */
+  async refreshIdleModels(id: ProviderId, idle: (p: Provider) => boolean) {
+    for (const a of this.accountList(id)) {
+      let p: Provider;
+      try {
+        p = this.provider(id, a.id);
+      } catch {
+        continue;
+      }
+      if (!idle(p)) continue;
+      await this.capsFast(id, undefined, a.id, true).catch(() => undefined);
+      const folders = new Set<string>();
+      for (const rt of this.sessions.values()) if (rt.meta.provider === id && (rt.meta.accountId ?? DEFAULT_ACCOUNT) === a.id && !rt.id.startsWith('sub-')) folders.add(rt.meta.cwd);
+      for (const cwd of folders) await this.capsFast(id, cwd, a.id, true).catch(() => undefined);
+    }
   }
 
   /** The agent's info (its CLI's version) to every window again. */

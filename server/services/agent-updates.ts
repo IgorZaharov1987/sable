@@ -1,124 +1,176 @@
 import { execFile } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
-import { lstat, readdir, rename, rm } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { App } from '../app';
 import type { AgentUpdate, ModelInfo, ProviderId } from '../../shared/protocol';
 import { gptName } from '../../shared/model-name';
-import { findProgram, inside } from '../util/which';
-import { CodexProvider, holdCodexStarts } from '../providers/codex';
-import { resolveCodexCommand } from '../providers/codex-rpc';
+import { findProgram } from '../util/which';
+import { CodexProvider } from '../providers/codex';
+import { ownCodexInUse, resolveCodexCommand, useOwnCodex, vendorIn } from '../providers/codex-rpc';
 import { newer } from './update';
 
 /**
- * The agents' CLIs kept current (the owner, 13 Dec: a new Codex model "sollte eigentlich automatisch"
- * in the model menu; an old CLI never lists it). Generic over agents; Codex is the only one now: Claude
- * Code updates itself, OpenCode can follow.
+ * Codex kept current (the owner, 13 Dec: a new Codex model "sollte eigentlich automatisch" in the model
+ * menu; an old CLI never lists it). Sable keeps ITS OWN copy of a newer Codex and touches nothing of
+ * the person's: no global install, no admin rights, no file a running codex.exe holds, no process
+ * closed.
  *
- * It looks 2 minutes after start, then every 6 hours, and on "Update now" in Settings › About: the
- * installed version (the CLI's own `--version`) against npm's latest (a GET of the registry, 10 s, no
- * credentials). It installs only
- * - in the desktop app (a dev or standalone bridge, and every test server, reports `unsupported` and
- *   never asks the network: `SABLE_NO_AGENT_UPDATES=1` keeps it so in any run),
- * - when the CLI Sable runs is npm's global package (its real path lies under `npm root -g`'s
- *   `@openai/codex`; any other install shows the command to run instead, `manual`),
- * - with `AppSettings.updateAgents` on (absent means on; off, a newer version waits for "Update now"),
- * - when no Codex work runs anywhere (`CodexProvider.holdsWork` for every account, and no Codex chat
- *   with a turn, background work, commands or a start).
- * Then every Codex app-server Sable holds is let go (chats at rest load their thread again with their
- * next message), starts wait for the install (`holdCodexStarts`), npm installs that exact version
- * (5 minutes at most, the end of its output kept), and the CLI must then say that version. npm is run
- * as `node npm-cli.js` beside the `node` found on the trusted PATH (`findProgram` finds programs only,
- * and npm on Windows is a .cmd script): no shell. Success: every Codex account's models are read again,
- * `provider.updated` carries the new version, and one toast names the version and a model it brought.
- * Failure (Windows keeps codex.exe locked while any runs, a terminal's too; EPERM; offline) believes
- * nothing half done: the state says why, the next try comes in 30 minutes for a lock, 6 hours otherwise,
- * and no toast is shown per try.
+ * It looks 2 minutes after start, then every 6 hours, and on "Check now" in Settings › About: the
+ * version new processes start with (Sable's copy, else the person's own CLI) against npm's latest
+ * (a GET of the registry, 10 s, no credentials; a strict x.y.z). A newer one is installed with
+ * `npm install --prefix <data>/agents/codex/<temp> @openai/codex@<version>` (10 minutes at most, npm
+ * as `node npm-cli.js` beside the trusted `node`, no shell, no install scripts), its own binary must
+ * answer `--version` with that version, and only then is the folder renamed to `<version>` and the
+ * copy recorded as current (`useOwnCodex`): every NEW Codex process starts from it (codex-rpc.ts
+ * `resolveCodexCommand`). Running processes keep their binary and move to the new one when they start
+ * again by Sable's own rules (an idle close, an account move, a restart). An account with no process
+ * reads its models again at once with the new binary; one whose process runs keeps its list until
+ * that process starts again. The last two copies are kept; older ones and unfinished temp folders go
+ * (plain folders, never through a link; one a running process still holds stays until a later look).
+ * A failed fetch keeps the binary in use and says why; the next try comes in 6 hours. Nothing happens
+ * while Sable quits or installs its own update. Dev, standalone and test bridges report
+ * `unsupported` and never ask the network (`SABLE_NO_AGENT_UPDATES=1` keeps it so in any run).
  */
 
 export const FIRST_LOOK_MS = 2 * 60_000;
 export const EVERY_MS = 6 * 3600_000;
-export const LOCKED_RETRY_MS = 30 * 60_000;
-export const INSTALL_MS = 5 * 60_000;
+export const FETCH_MS = 10 * 60_000;
 const REGISTRY = 'https://registry.npmjs.org/@openai%2fcodex/latest';
 const PACKAGE = '@openai/codex';
+/** A version Sable fetches and names a folder after: plain x.y.z, nothing else. */
+export const STRICT_SEMVER = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
+const TEMP = /^\.tmp-(.+)$/;
 
-/** What the updater needs of the world, so its rules can be tested without npm or a CLI. */
-export interface AgentUpdateHost {
-  /** The CLI's version as it answers now (read again after `forget`). */
-  installed(): Promise<string | undefined>;
-  /** npm's latest version of the package. */
-  latest(): Promise<string>;
-  /** Where the CLI Sable runs comes from: npm's global package, or anything else. */
-  source(): Promise<'npm' | 'other'>;
-  /** Any of the agent's work running anywhere. */
-  busy(): boolean;
-  /** Lets go of every idle process of the agent; false when one holds work. */
-  release(): Promise<boolean>;
-  /** Installs that version; the end of npm's output on failure. */
-  install(version: string): Promise<{ ok: boolean; output: string }>;
-  /** Forgets the CLI's version, so `installed` reads it again. */
-  forget(): void;
-  /** The models every account lists now (read again when `fresh`). */
-  models(fresh: boolean): Promise<ModelInfo[]>;
-  /** The agent's info goes to the window again (its version). */
-  announce(): void;
-  toast(text: string): void;
-  /** The automatic updates' switch (`AppSettings.updateAgents`). */
-  auto(): boolean;
-  /** Removes what an earlier install left behind (`sweepLeftovers`); how many went. */
-  sweep?(): Promise<number>;
+// ── Sable's own copies: <root>/<x.y.z>/ (an npm --prefix install), <root>/.tmp-<x.y.z>-<random>/ while one is fetched ──
+
+export interface Copy {
+  version: string;
+  prefix: string;
+  exe: string;
+}
+
+/** The copies under `root` that are whole (named x.y.z, a native binary in place), newest first. */
+export function copiesIn(root: string): Copy[] {
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return [];
+  }
+  const out: Copy[] = [];
+  for (const name of names) {
+    if (!STRICT_SEMVER.test(name)) continue;
+    const prefix = path.join(root, name);
+    const exe = vendorIn(prefix);
+    if (exe) out.push({ version: name, prefix, exe });
+  }
+  return out.sort((a, b) => (newer(a.version, b.version) ? -1 : newer(b.version, a.version) ? 1 : 0));
+}
+
+/** npm as `node npm-cli.js` beside the node on the trusted PATH (no shell, no .cmd): undefined where it is not there. */
+export function findNpm(): { node: string; cli: string } | undefined {
+  const node = findProgram('node');
+  if (!node) return undefined;
+  const dir = path.dirname(node);
+  const cli = [path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), path.join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find((f) => existsSync(f));
+  return cli ? { node, cli } : undefined;
+}
+
+function run(file: string, args: string[], ms: number): Promise<{ ok: boolean; output: string; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    execFile(file, args, { windowsHide: true, timeout: ms, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err && (err as NodeJS.ErrnoException).code ? String((err as NodeJS.ErrnoException).code) : '';
+      const output = `${stdout ?? ''}\n${stderr ?? ''}\n${code}`.split('\n').filter((l) => l.trim()).slice(-20).join('\n');
+      resolve({ ok: !err, output, timedOut: !!err?.killed });
+    });
+  });
+}
+
+/** Why a fetch failed, in a plain sentence. */
+export function failure(output: string, timedOut = false): string {
+  if (timedOut) return 'npm took longer than 10 minutes.';
+  if (/\b(ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH)\b/i.test(output)) return 'npm could not be reached.';
+  if (/\bENOSPC\b/i.test(output)) return 'The disk is full.';
+  const line = output.split('\n').map((l) => l.replace(/^npm (ERR!|error)\s*/i, '').trim()).find((l) => l && !/^(code|errno|syscall|path|A complete log)\b/i.test(l));
+  return line ? `npm: ${line.slice(0, 120)}` : 'npm did not finish.';
+}
+
+const removeTree = (dir: string) => rm(dir, { recursive: true, force: true, maxRetries: 0 }).then(() => true, () => false);
+
+/**
+ * Fetches `version` into a fresh folder under `root`: a temp folder renamed into place only once its
+ * own binary answers `--version` with that version. Anything else leaves nothing behind.
+ */
+export async function fetchCopy(
+  root: string,
+  version: string,
+  deps: { npm: { node: string; cli: string } | undefined; versionOf: (exe: string) => Promise<string | undefined>; timeoutMs?: number; started?: (temp: string) => void },
+): Promise<{ ok: true; copy: Copy } | { ok: false; error: string }> {
+  if (!STRICT_SEMVER.test(version)) return { ok: false, error: 'npm named no plain version.' };
+  if (!deps.npm) return { ok: false, error: 'npm was not found.' };
+  const final = path.join(root, version);
+  const have = copiesIn(root).find((c) => c.version === version);
+  if (have) return { ok: true, copy: have };
+  const temp = path.join(root, `.tmp-${version}-${randomBytes(4).toString('hex')}`);
+  try {
+    await mkdir(temp, { recursive: true });
+  } catch (err) {
+    return { ok: false, error: `The folder for it could not be made (${(err as NodeJS.ErrnoException).code ?? 'error'}).` };
+  }
+  deps.started?.(temp);
+  const fail = async (error: string) => {
+    await removeTree(temp);
+    return { ok: false as const, error };
+  };
+  const npm = await run(deps.npm.node, [deps.npm.cli, 'install', '--prefix', temp, `${PACKAGE}@${version}`, '--no-audit', '--no-fund', '--ignore-scripts', '--loglevel=error'], deps.timeoutMs ?? FETCH_MS);
+  if (!npm.ok) return fail(failure(npm.output, npm.timedOut));
+  const exe = vendorIn(temp);
+  if (!exe) return fail('The download has no Codex for this computer.');
+  if ((await deps.versionOf(exe).catch(() => undefined)) !== version) return fail('The new version did not start.');
+  try {
+    // A folder of that name that is no whole copy (a crash between npm and here) is ours to replace; a link never is.
+    const there = await lstat(final).catch(() => null);
+    if (there?.isSymbolicLink()) return fail('The new version could not be put in place.');
+    if (there) await removeTree(final);
+    await rename(temp, final);
+  } catch {
+    return fail('The new version could not be put in place.');
+  }
+  const placed = vendorIn(final);
+  return placed ? { ok: true, copy: { version, prefix: final, exe: placed } } : fail('The new version could not be put in place.');
 }
 
 /**
- * npm installs a new version beside the old one and renames the old folder to `.codex-<random>` to
- * delete it; while any codex.exe of it runs (a terminal's too) that delete fails with EPERM, the
- * install still succeeds, and the folder stays for good. On a later look each such folder directly
- * in the global `@openai` folder goes: renamed first (a folder Windows still holds open refuses the
- * rename, and is left for the next look whole, never half deleted), then removed. Never through a
- * link: neither `@openai` nor a leftover may be one (junctions read as links), and `rm` removes a link
- * found inside without following it. At most `max` folders a look.
+ * Keeps the newest `keep` copies and the one in use; removes older copies and unfinished temp folders
+ * (but `busy`, the one being fetched). Plain folders only: a link (junctions read as links) is never
+ * followed or removed, and `rm` removes a link found inside without following it. A folder a running
+ * process still holds fails to go and stays for a later look. How many went.
  */
-export async function sweepLeftovers(openai: string, max = 3): Promise<number> {
-  let dir: string;
+export async function prune(root: string, inUse: string | undefined, keep = 2, busy?: string): Promise<number> {
+  let names: string[];
   try {
-    const top = await lstat(openai);
-    if (!top.isDirectory() || top.isSymbolicLink() || path.resolve(realpathSync(openai)).toLowerCase() !== path.resolve(openai).toLowerCase()) return 0;
-    dir = path.resolve(openai);
+    names = await readdir(root);
   } catch {
     return 0;
   }
-  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => /^\.codex-[A-Za-z0-9_-]{2,40}$/.test(n)).slice(0, 16);
+  const kept = new Set(copiesIn(root).slice(0, keep).map((c) => c.version));
+  if (inUse) kept.add(inUse);
   let gone = 0;
   for (const name of names) {
-    if (gone >= max) break;
-    const at = path.join(dir, name);
-    try {
-      const st = await lstat(at);
-      if (!st.isDirectory() || st.isSymbolicLink()) continue;
-      const doomed = name.endsWith('-sable-gone') ? at : `${at}-sable-gone`;
-      if (doomed !== at) await rename(at, doomed);
-      await rm(doomed, { recursive: true, force: true, maxRetries: 0 });
-      gone++;
-    } catch {
-      // Still held (EPERM, EBUSY) or already gone: the next look tries again.
-    }
+    const at = path.join(root, name);
+    const old = STRICT_SEMVER.test(name) && !kept.has(name);
+    const temp = TEMP.test(name) && at !== busy;
+    if (!old && !temp) continue;
+    const st = await lstat(at).catch(() => null);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) continue;
+    if (await removeTree(at)) gone++;
   }
   return gone;
 }
 
-/** Why an install failed, in a plain sentence, and whether it is the lock that a running Codex holds. */
-export function failure(output: string): { text: string; locked: boolean } {
-  if (/\b(EBUSY|EPERM|EACCES)\b|resource busy|operation not permitted|being used by another process/i.test(output)) {
-    return { text: 'Codex is running elsewhere (a terminal or another app). Sable tries again in 30 minutes.', locked: true };
-  }
-  if (/\b(ENOTFOUND|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ENETUNREACH)\b|network/i.test(output)) return { text: 'npm could not be reached.', locked: false };
-  if (/timed out|SIGTERM/i.test(output)) return { text: 'npm took longer than 5 minutes.', locked: false };
-  const line = output.split('\n').map((l) => l.replace(/^npm (ERR!|error)\s*/i, '').trim()).find((l) => l && !/^(code|errno|syscall|path)\b/i.test(l));
-  return { text: line ? `npm: ${line.slice(0, 120)}` : 'npm did not finish.', locked: false };
-}
-
-/** The toast after an update: the version, and the newest model it brought that the menu lists. */
+/** The toast once a copy is in place: the version, and the newest model it brought that the menu lists. */
 export function updatedWords(agent: string, version: string, before: ModelInfo[], after: ModelInfo[]): string {
   const had = new Set(before.map((m) => m.id));
   const fresh = after.filter((m) => !had.has(m.id) && m.picker !== false);
@@ -126,20 +178,50 @@ export function updatedWords(agent: string, version: string, before: ModelInfo[]
   return `${agent} updated to ${version}${lead ? `. ${gptName(lead.name)} is in the model menu.` : '.'}`;
 }
 
+// ── the updater ──
+
+/** What the updater needs of the world, so its rules can be tested without npm, the registry or a CLI. */
+export interface AgentUpdateHost {
+  /** The version of the person's own CLI (never Sable's copy); undefined when there is none. */
+  globalVersion(): Promise<string | undefined>;
+  /** npm's latest version of the package. */
+  latest(): Promise<string>;
+  /** Fetches a copy of `version` (`fetchCopy`). */
+  fetch(version: string, started: (temp: string) => void): Promise<{ ok: true; copy: Copy } | { ok: false; error: string }>;
+  /** Sable quits, or installs its own update: nothing starts now. */
+  halted(): boolean;
+  /** The models every account lists now; `fresh`: read again by the accounts with no process running. */
+  models(fresh: boolean): Promise<ModelInfo[]>;
+  /** The agent's info (the version in use) goes to the window again. */
+  announce(): void;
+  toast(text: string): void;
+  /** The automatic updates' switch (`AppSettings.updateAgents`). */
+  auto(): boolean;
+}
+
 export class AgentUpdater {
   state: AgentUpdate;
   private timer?: NodeJS.Timeout;
   private running?: Promise<AgentUpdate>;
   private disposed = false;
+  /** The temp folder of a fetch under way (never pruned). */
+  private fetching?: string;
 
   constructor(
     readonly provider: ProviderId,
     private host: AgentUpdateHost,
     private emit: (state: AgentUpdate) => void,
-    private opts: { supported: boolean; command: string; firstMs?: number; everyMs?: number; lockedMs?: number },
+    private opts: { supported: boolean; root: string; firstMs?: number; everyMs?: number },
   ) {
     this.state = { provider, status: opts.supported ? 'idle' : 'unsupported' };
-    if (opts.supported) this.arm(opts.firstMs ?? FIRST_LOOK_MS);
+    if (!opts.supported) return;
+    // The newest copy on disk is in use from the first process on (the first look checks it against the person's own CLI).
+    const own = copiesIn(opts.root)[0];
+    if (own) {
+      useOwnCodex(own);
+      this.state = { ...this.state, current: own.version, source: 'own' };
+    }
+    this.arm(opts.firstMs ?? FIRST_LOOK_MS);
   }
 
   dispose() {
@@ -151,7 +233,7 @@ export class AgentUpdater {
     const next = { ...this.state, ...patch } as AgentUpdate;
     for (const k of Object.keys(next) as (keyof AgentUpdate)[]) if (next[k] === undefined) delete next[k];
     this.state = next;
-    this.emit({ ...next });
+    if (!this.disposed) this.emit({ ...next });
   }
 
   private arm(ms: number) {
@@ -161,171 +243,127 @@ export class AgentUpdater {
     this.timer.unref?.();
   }
 
-  /** Looks now and installs a newer version where it may. `asked`: the person's click (installs with the switch off too). */
+  /** Looks now and fetches a newer copy. `asked`: the person's "Check now" (also with the switch off). */
   run(asked: boolean): Promise<AgentUpdate> {
-    if (this.state.status === 'unsupported') return Promise.resolve(this.state);
-    return (this.running ??= this.look(asked).finally(() => (this.running = undefined)));
+    if (this.state.status === 'unsupported' || this.disposed || this.host.halted()) return Promise.resolve(this.state);
+    if (!asked && !this.host.auto()) {
+      this.arm(this.opts.everyMs ?? EVERY_MS);
+      return Promise.resolve(this.state);
+    }
+    return (this.running ??= this.look().finally(() => (this.running = undefined)));
   }
 
-  /** Work ended somewhere: a version that waited for it goes now (`available` and the switch on). */
-  workChanged() {
-    if (this.state.status === 'available' && !this.running && this.host.auto() && !this.host.busy()) void this.run(false).catch(() => {});
-  }
-
-  private async look(asked: boolean): Promise<AgentUpdate> {
+  private async look(): Promise<AgentUpdate> {
     const every = this.opts.everyMs ?? EVERY_MS;
-    // What an earlier install could not delete (a running codex.exe held it): gone now if it can be.
-    await this.host.sweep?.().catch(() => 0);
-    const before = this.state.status;
+    const before = this.state.status === 'error' ? 'error' : 'idle';
     this.set({ status: 'checking' });
-    let current: string | undefined;
+    let global: string | undefined;
     let latest: string;
     try {
-      current = await this.host.installed();
+      global = await this.host.globalVersion().catch(() => undefined);
       latest = await this.host.latest();
+      if (!STRICT_SEMVER.test(latest)) throw new Error('not a plain version');
     } catch {
-      // Offline, or the registry did not answer: nothing changes; the next look is the usual one.
-      this.set({ status: before === 'checking' ? 'idle' : before === 'updated' ? 'idle' : before, ...(asked ? { status: 'error' as const, error: 'npm could not be reached.' } : {}) });
+      // Offline, or the registry did not answer: the state stays as it was; the next look is the usual one.
+      this.set({ status: before });
       this.arm(every);
       return this.state;
     }
-    const checkedAt = Date.now();
-    if (!current || !newer(latest, current)) {
-      this.set({ status: before === 'updated' && current === this.state.latest ? 'updated' : 'idle', current, latest: undefined, error: undefined, retryAt: undefined, command: undefined, checkedAt });
-      this.arm(every);
-      return this.state;
-    }
-    if ((await this.host.source()) !== 'npm') {
-      this.set({ status: 'manual', current, latest, command: this.opts.command, error: undefined, retryAt: undefined, checkedAt });
-      this.arm(every);
-      return this.state;
-    }
-    this.set({ current, latest, checkedAt, command: undefined });
-    if ((!asked && !this.host.auto()) || this.host.busy() || !(await this.host.release())) {
-      // Waits for the agent's work to end (workChanged), or for the person's click with the switch off.
-      this.set({ status: 'available', error: undefined });
-      this.arm(every);
-      return this.state;
-    }
-    return this.install(latest);
-  }
-
-  private async install(version: string): Promise<AgentUpdate> {
-    this.set({ status: 'updating', latest: version, error: undefined, retryAt: undefined });
-    const before = await this.host.models(false).catch(() => [] as ModelInfo[]);
-    const work = this.host.install(version);
-    holdCodexStarts(work);
-    let result: { ok: boolean; output: string };
-    try {
-      result = await work;
-    } catch (err) {
-      result = { ok: false, output: (err as Error).message };
-    }
-    this.host.forget();
-    const now = await this.host.installed().catch(() => undefined);
-    if (!result.ok || now !== version) {
-      // Nothing half done is believed: the version the CLI says is the one it has.
-      const why = failure(result.ok ? 'The new version did not start.' : result.output);
-      const wait = why.locked ? (this.opts.lockedMs ?? LOCKED_RETRY_MS) : (this.opts.everyMs ?? EVERY_MS);
-      this.set({ status: 'error', current: now, latest: version, error: why.text, retryAt: Date.now() + wait });
-      this.arm(wait);
+    // The person's own CLI caught up with (or passed) Sable's copy: new processes start from theirs.
+    let own = ownCodexInUse();
+    if (own && global && !newer(own.version, global)) {
+      useOwnCodex(null);
+      own = null;
       this.host.announce();
+    }
+    const current = own?.version ?? global;
+    const checkedAt = Date.now();
+    if (current && !newer(latest, current)) {
+      this.set({ status: 'idle', current, source: own ? 'own' : 'global', latest: undefined, error: undefined, retryAt: undefined, checkedAt });
+      await prune(this.opts.root, own?.version, 2, this.fetching);
+      this.arm(every);
       return this.state;
     }
-    this.set({ status: 'updated', current: now, latest: version, error: undefined, retryAt: undefined });
+    if (this.disposed || this.host.halted()) return this.state;
+    this.set({ status: 'getting', current, source: own ? 'own' : current ? 'global' : undefined, latest, error: undefined, retryAt: undefined, checkedAt });
+    const models = await this.host.models(false).catch(() => [] as ModelInfo[]);
+    const got = await this.host.fetch(latest, (temp) => (this.fetching = temp));
+    this.fetching = undefined;
+    if (!got.ok) {
+      this.set({ status: 'error', error: got.error, retryAt: Date.now() + every });
+      this.arm(every);
+      return this.state;
+    }
+    if (this.disposed || this.host.halted()) return this.state;
+    // Recorded as current: new processes start from it; running ones keep theirs until they start again.
+    useOwnCodex(got.copy);
+    this.set({ status: 'idle', current: got.copy.version, source: 'own', latest: undefined, error: undefined, retryAt: undefined });
     this.host.announce();
     const after = await this.host.models(true).catch(() => [] as ModelInfo[]);
-    this.host.toast(updatedWords('Codex', version, before, after));
-    this.arm(this.opts.everyMs ?? EVERY_MS);
+    this.host.toast(updatedWords('Codex', got.copy.version, models, after));
+    await prune(this.opts.root, got.copy.version, 2);
+    this.arm(every);
     return this.state;
   }
 }
 
-// ── the real world: npm and Codex ──
+// ── the real world ──
 
-function run(file: string, args: string[], ms: number): Promise<{ ok: boolean; output: string }> {
-  return new Promise((resolve) => {
-    execFile(file, args, { windowsHide: true, timeout: ms, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
-      const output = `${stdout ?? ''}\n${stderr ?? ''}\n${err && (err as NodeJS.ErrnoException).code ? String((err as NodeJS.ErrnoException).code) : ''}${err?.killed ? ' timed out' : ''}`;
-      resolve({ ok: !err, output: output.split('\n').filter((l) => l.trim()).slice(-20).join('\n') });
-    });
-  });
-}
-
-/** npm as `node npm-cli.js` beside the node on the trusted PATH (no shell, no .cmd): undefined where it is not there. */
-function npm(): { node: string; cli: string } | undefined {
-  const node = findProgram('node');
-  if (!node) return undefined;
-  const dir = path.dirname(node);
-  const cli = [path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), path.join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find((f) => existsSync(f));
-  return cli ? { node, cli } : undefined;
-}
-
-const real = (p: string) => {
+/** The person's own Codex package's version, read from its package.json where npm installed it (no process). */
+function globalPackageVersion(): string | undefined {
+  const root = resolveCodexCommand(['--version'], undefined, { global: true }).env.CODEX_MANAGED_PACKAGE_ROOT;
+  if (!root) return undefined;
   try {
-    return realpathSync(p);
+    const v = (JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { version?: unknown }).version;
+    return typeof v === 'string' ? v : undefined;
   } catch {
-    return p;
+    return undefined;
   }
-};
+}
 
-/** The command a person runs where Sable does not update Codex itself. */
-export const CODEX_COMMAND = `npm install -g ${PACKAGE}@latest`;
-
-export function registerAgentUpdates(app: App, opts: { supported: boolean }) {
+export function registerAgentUpdates(app: App, opts: { supported: boolean; root?: string }) {
   const supported = opts.supported && process.env.SABLE_NO_AGENT_UPDATES !== '1';
+  const root = opts.root ?? path.join(app.store.dir, 'agents', 'codex');
   const codex = () => app.agentProviders('codex').filter((p): p is CodexProvider => p instanceof CodexProvider);
+  const base = () => app.provider('codex') as CodexProvider;
   const host: AgentUpdateHost = {
-    installed: () => (app.provider('codex') as CodexProvider).cliVersion(),
+    async globalVersion() {
+      const fromPackage = globalPackageVersion();
+      if (fromPackage) return fromPackage;
+      const cmd = resolveCodexCommand(['--version'], undefined, { global: true });
+      return cmd.shell && !findProgram('codex') ? undefined : base().runVersion(cmd);
+    },
     async latest() {
       const res = await fetch(REGISTRY, { headers: { accept: 'application/json', 'user-agent': 'Sable' }, signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`npm answered ${res.status}`);
       const v = (await res.json()) as { version?: unknown };
-      if (typeof v.version !== 'string' || !/^\d+\.\d+\.\d+/.test(v.version)) throw new Error('npm gave no version');
+      if (typeof v.version !== 'string') throw new Error('npm gave no version');
       return v.version;
     },
-    async source() {
-      const n = npm();
-      if (!n) return 'other';
-      const root = await run(n.node, [n.cli, 'root', '-g'], 15_000);
-      const dir = root.ok ? root.output.split('\n').find((l) => l.trim() && !/^\s*npm/i.test(l))?.trim() : undefined;
-      if (!dir) return 'other';
-      const cmd = resolveCodexCommand(['--version']);
-      const file = cmd.shell ? findProgram('codex') : path.isAbsolute(cmd.file) ? cmd.file : findProgram(cmd.file);
-      if (!file) return 'other';
-      const pkg = path.join(dir, '@openai', 'codex');
-      return inside(real(pkg), real(file)) || inside(pkg, file) ? 'npm' : 'other';
+    fetch: (version, started) =>
+      fetchCopy(root, version, {
+        npm: findNpm(),
+        versionOf: (exe) => base().runVersion({ file: exe, args: ['--version'], shell: false, env: { ...process.env } }),
+        started,
+      }),
+    halted: () => app.quitting || !!app.updates?.installing,
+    async models(fresh) {
+      if (fresh) {
+        for (const p of codex()) p.forgetVersion();
+        // Accounts with no process read their models with the new binary now; the others when their process starts again.
+        await app.refreshIdleModels('codex', (p) => !(p as CodexProvider).hasProcess());
+      }
+      return app.agentModels('codex');
     },
-    busy: () => app.agentBusy('codex') || codex().some((p) => p.holdsWork()),
-    async release() {
-      for (const p of codex()) if (!(await p.releaseForUpdate())) return false;
-      return !app.agentBusy('codex');
-    },
-    async install(version) {
-      const n = npm();
-      if (!n) return { ok: false, output: 'npm was not found.' };
-      return run(n.node, [n.cli, 'install', '-g', `${PACKAGE}@${version}`], INSTALL_MS);
-    },
-    forget: () => {
+    announce: () => {
       for (const p of codex()) p.forgetVersion();
+      void app.reannounce('codex');
     },
-    models: (fresh) => app.agentModels('codex', fresh),
-    announce: () => void app.reannounce('codex'),
     toast: (text) => app.emit({ type: 'toast', level: 'success', text }),
     auto: () => app.store.state.settings.updateAgents !== false,
-    async sweep() {
-      const n = npm();
-      if (!n) return 0;
-      const root = await run(n.node, [n.cli, 'root', '-g'], 15_000);
-      const dir = root.ok ? root.output.split('\n').find((l) => l.trim() && !/^\s*npm/i.test(l))?.trim() : undefined;
-      return dir && path.isAbsolute(dir) ? sweepLeftovers(path.join(dir, '@openai')) : 0;
-    },
   };
-  const updater = new AgentUpdater('codex', host, (state) => app.emit({ type: 'agentUpdate.state', state }), { supported, command: CODEX_COMMAND });
+  const updater = new AgentUpdater('codex', host, (state) => app.emit({ type: 'agentUpdate.state', state }), { supported, root });
   app.agentUpdates = [updater];
-  app.subscribe((e) => {
-    if (e.type === 'session.updated' && ('status' in e.patch || 'background' in e.patch || 'commands' in e.patch)) updater.workChanged();
-  });
   app.register('agentUpdate.run', ({ provider }) => {
     const u = app.agentUpdates?.find((x) => x.provider === provider);
     if (!u) return { provider, status: 'unsupported' } as AgentUpdate;
