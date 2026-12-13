@@ -110,7 +110,7 @@ describe("Sable's own copy of Codex", () => {
     expect(existsSync(root())).toBe(false);
   });
 
-  it('keeps the newest two and the one in use, removes older ones and unfinished temp folders, never through a link', async () => {
+  it('keeps the newest copy and the one in use, removes older ones and unfinished temp folders, never through a link', async () => {
     for (const v of ['0.160.0', '0.166.0', '0.170.0', '0.177.4']) await fetchCopy(root(), v, { npm, versionOf });
     mkdirSync(path.join(root(), '.tmp-0.178.0-dead'), { recursive: true });
     writeFileSync(path.join(root(), '.tmp-0.178.0-dead', 'partial'), 'x');
@@ -118,10 +118,11 @@ describe("Sable's own copy of Codex", () => {
     mkdirSync(outside);
     writeFileSync(path.join(outside, 'keep.txt'), 'mine');
     symlinkSync(outside, path.join(root(), '0.150.0'), 'junction');
-    expect(await prune(root(), '0.160.0')).toBe(2);
-    expect(readdirSync(root()).sort()).toEqual(['0.150.0', '0.160.0', '0.170.0', '0.177.4']);
+    // A copy is about 470 MB on Windows: one is kept, besides the one a running process still uses.
+    expect(await prune(root(), '0.160.0')).toBe(3);
+    expect(readdirSync(root()).sort()).toEqual(['0.150.0', '0.160.0', '0.177.4']);
     expect(existsSync(path.join(outside, 'keep.txt'))).toBe(true);
-    expect(copiesIn(root()).map((c) => c.version)).toEqual(['0.177.4', '0.170.0', '0.160.0']);
+    expect(copiesIn(root()).map((c) => c.version)).toEqual(['0.177.4', '0.160.0']);
   });
 
   it('words', () => {

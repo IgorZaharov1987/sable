@@ -27,14 +27,16 @@ import { newer } from './update';
  * `resolveCodexCommand`). Running processes keep their binary and move to the new one when they start
  * again by Sable's own rules (an idle close, an account move, a restart). An account with no process
  * reads its models again at once with the new binary; one whose process runs keeps its list until
- * that process starts again. The last two copies are kept; older ones and unfinished temp folders go
+ * that process starts again. Only the newest copy is kept (a copy is about 470 MB on Windows), and the one a
+ * running process still uses; older ones and unfinished temp folders go
  * (plain folders, never through a link; one a running process still holds stays until a later look).
  * A failed fetch keeps the binary in use and says why; the next try comes in 6 hours. Nothing happens
  * while Sable quits or installs its own update. Dev, standalone and test bridges report
  * `unsupported` and never ask the network (`SABLE_NO_AGENT_UPDATES=1` keeps it so in any run).
  */
 
-export const FIRST_LOOK_MS = 2 * 60_000;
+/** Soon after start, so a newer copy is there before the person opens a Codex chat (fetching it took 31 s on a 0.177.4). */
+export const FIRST_LOOK_MS = 20_000;
 export const EVERY_MS = 6 * 3600_000;
 export const FETCH_MS = 10 * 60_000;
 const REGISTRY = 'https://registry.npmjs.org/@openai%2fcodex/latest';
@@ -148,7 +150,7 @@ export async function fetchCopy(
  * followed or removed, and `rm` removes a link found inside without following it. A folder a running
  * process still holds fails to go and stays for a later look. How many went.
  */
-export async function prune(root: string, inUse: string | undefined, keep = 2, busy?: string): Promise<number> {
+export async function prune(root: string, inUse: string | undefined, keep = 1, busy?: string): Promise<number> {
   let names: string[];
   try {
     names = await readdir(root);
@@ -280,7 +282,7 @@ export class AgentUpdater {
     const checkedAt = Date.now();
     if (current && !newer(latest, current)) {
       this.set({ status: 'idle', current, source: own ? 'own' : 'global', latest: undefined, error: undefined, retryAt: undefined, checkedAt });
-      await prune(this.opts.root, own?.version, 2, this.fetching);
+      await prune(this.opts.root, own?.version, 1, this.fetching);
       this.arm(every);
       return this.state;
     }
@@ -301,7 +303,7 @@ export class AgentUpdater {
     this.host.announce();
     const after = await this.host.models(true).catch(() => [] as ModelInfo[]);
     this.host.toast(updatedWords('Codex', got.copy.version, models, after));
-    await prune(this.opts.root, got.copy.version, 2);
+    await prune(this.opts.root, got.copy.version, 1);
     this.arm(every);
     return this.state;
   }
