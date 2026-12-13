@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Field, makeRenderer, type Look } from '../src/art/field';
-import { groundColumn, READING_COLUMN } from '../src/art/ground';
 
 /**
  * Round 13 (the r20 critic, D01-owner, D05, D05b): Dither over a picture keeps the picture. Through the palette's
@@ -75,7 +74,6 @@ const aspect = W / H;
 
 /** Draws the test picture in the Dither style; returns the cells and the field they were drawn from. */
 function draw(own: boolean, chat: boolean) {
-  const col = groundColumn(READING_COLUMN, true, false, W);
   const look: Look = {
     variant: 'streaks',
     palette: own ? 'mint' : 'forest',
@@ -87,7 +85,8 @@ function draw(own: boolean, chat: boolean) {
     react: 0,
     spot: chat ? null : [0.86, 0.54, 0.7],
     imageColour: own,
-    ...(chat ? { column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]] as [number, number, number, number, number], imageSides: 0.2 } : { imageTop: 0.86 }),
+    // A chat's picture is one even picture (C3): no column, no evened sides.
+    ...(chat ? { even: true } : { imageTop: 0.86 }),
   };
   const field = new Field(look);
   field.setImage({ width: 1600, height: 1000 } as unknown as CanvasImageSource & { width: number; height: number });

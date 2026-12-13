@@ -43,7 +43,7 @@ function groundLook(cfg: BackdropConfig, agent: ProviderId, narrow: boolean, rea
   const own = fieldPalette(cfg.colour, agent, 'ground', false);
   const palette: DitherPalette = waiting ? 'amber' : own;
   const { gain, opacity } = fieldStrength(groundAmount(cfg));
-  const col = groundColumn(reading, false, narrow);
+  const col = groundColumn(reading, narrow);
   const look: Look = {
     variant: cfg.pattern,
     palette,

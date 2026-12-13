@@ -1,9 +1,9 @@
 import type { BackdropConfig } from '@shared/protocol';
 
 /**
- * The chat's ground (`<Backdrop surface="ground">`): the person's backdrop across a chat's whole stage,
- * with no light behind the reading column. Pure numbers, shared by the field's look, the stylesheet
- * (`session.css`, the screen's mask) and the tests.
+ * The chat's ground (`<Backdrop surface="ground">`): the person's backdrop across a chat's whole stage. A
+ * pattern keeps its light off the reading column; a picture is one even picture (`GROUND_IMAGE_LEVEL`).
+ * Pure numbers, shared by the field's look, the stylesheet (`session.css`, the screen's mask) and the tests.
  */
 
 /** The reading column's width: the `--column` token (styles/tokens.css). */
@@ -41,101 +41,53 @@ export const GROUND_COLUMN_NARROW: readonly [number, number, number, number, num
 export const GROUND_COLUMN: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, GROUND_DEPTH, GROUND_FOOT, GROUND_FOOT_DEPTH];
 
 /**
- * A picture is one picture across the whole stage (round 11: with the column at a tenth of its light and
- * the flanks at all of it, a chat was a lit frame round a black tunnel, the stage's rim its brightest
- * part). It passes behind the column at a little under half of its light, blurred wide (`Field.image`:
- * no ridge's line runs under text), and beside the column it comes up through a soft feather that is
- * done by the flank's middle (`pictureFeather`), so the outer part of a flank is never brighter than
- * its middle. Body text over a picture is full ivory (timeline.css), so it keeps its contrast on the
- * lifted ground (tests/picture-atmosphere.test.ts).
+ * A picture in a chat is one even picture across the whole stage (the owner, 13 Dec: "the middle goes dark and
+ * blurred"): no column, no feather, no blur, no darker foot, the same light behind the text as beside it, in every
+ * style. Only the top bar keeps its ink (session.css). It stands at this share of home's light at the same Amount (the
+ * flanks' level before, so the picture beside the text is as it was), up to `GROUND_IMAGE_AMOUNT`; the words over it are
+ * lifted to keep their contrast (timeline.css `:root[data-picture] .tl-content`, tests/picture-atmosphere.test.ts).
  */
-export const GROUND_IMAGE_DEPTH = 0.55;
-/** The widest feather a picture comes up through beside the column, and the narrowest. */
-export const GROUND_IMAGE_FEATHER = 190;
-export const GROUND_IMAGE_FEATHER_MIN = 40;
-/** The air beside the text before the picture comes up (the column's full depth reaches this far). */
-export const GROUND_IMAGE_AIR = 24;
-/**
- * A picture's foot is the dock's, no taller: lines read just above the composer stood over a quarter
- * of the picture (a ridge ran under body text), and under the glass a picture's colour is a cast.
- */
-export const GROUND_IMAGE_FOOT = 190;
-export const GROUND_IMAGE_FOOT_DEPTH = 0.5;
-/** The whole picture's level in a chat against home's at the same Amount: the flanks are a calm wall of it, not a lit frame. */
 export const GROUND_IMAGE_LEVEL = 0.5;
-export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_IMAGE_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, GROUND_IMAGE_FOOT_DEPTH];
-/** How much of the bloom's opening a picture gets under a short conversation (round 8: the picture's dark shapes stood in the column). */
-export const GROUND_IMAGE_BLOOM = 0.55;
-/** How much quieter a picture's colour is in a chat than on home (Look.imageSides). */
-export const GROUND_IMAGE_CALM = 0.2;
 /**
- * A picture on a stage with no room beside the column has the same shape: its feather fits the flank it
- * has (`pictureFeather`), so a narrow stage is no special case for a picture.
+ * The most of home's Amount a chat's picture takes (`groundAmount`): past it the picture in a chat is no stronger.
+ * Measured with cook/harness/c3.mjs at 1440 x 900 and 1920 x 1080 over a bright, busy picture in its own colours (a
+ * white sun and clouds behind the reading column), the brightest 0.5% of 6 px squares behind the text: 37 of 255 at
+ * Amount 2, 38 at 8, 40 at 30, 43 at 100 with the light held at 8's (and 57 at 30, 129 at 100 without a cap, where
+ * body text read at 3.5:1). At 38 to 40 body text reads at 13:1, the secondary words at 7:1, the tertiary at 4.6:1.
  */
-export const GROUND_COLUMN_IMAGE_NARROW = GROUND_COLUMN_IMAGE;
-
+export const GROUND_IMAGE_AMOUNT = 8;
 /**
- * The feather a picture comes up through beside a column of `column` px on a stage `stage` px wide: done
- * by the middle of the flank (the flank is what stands between the column's text and the stage's side),
- * between `GROUND_IMAGE_FEATHER_MIN` and `GROUND_IMAGE_FEATHER`. Unknown stage (0): the widest.
- * At 1440 x 900 (a 1146 px stage) 73 px; at 1920 x 1080 (1626) 192, held to 190; at 1280 (986) 32, held to 40.
+ * A picture in the Halftone style shows its light in fewer, brighter dots: in a chat it stands at this share of the
+ * canvas's opacity, so its dots' cores behind the text are no brighter than another style's light (51 to 64 of 255
+ * at the owner's settings, against 36 to 40 for Soft and Dither).
  */
-export function pictureFeather(stage: number, column: number): number {
-  if (!(stage > 0)) return GROUND_IMAGE_FEATHER;
-  const flank = (stage - column) / 2;
-  return Math.round(Math.min(GROUND_IMAGE_FEATHER, Math.max(GROUND_IMAGE_FEATHER_MIN, flank / 2 - GROUND_IMAGE_AIR)));
-}
+export const GROUND_IMAGE_HALFTONE = 0.55;
 
 /**
  * The ground for a reading column of another width than the token's default (a tablet's is 600 px,
- * `web.css`): the same air, feather, depth and foot round the column the text really has. A picture's
- * feather fits the stage's flank (`pictureFeather`, `stage` the stage's width in px).
+ * `web.css`): the same air, feather, depth and foot round the column the text really has. A pattern's
+ * only: a picture has no column (`GROUND_IMAGE_LEVEL`).
  */
-export function groundColumn(column: number, picture: boolean, narrow: boolean, stage = 0): readonly [number, number, number, number, number] {
-  if (picture) {
-    const feather = pictureFeather(stage, column);
-    return column === READING_COLUMN && feather === GROUND_IMAGE_FEATHER ? GROUND_COLUMN_IMAGE : [column + 2 * GROUND_IMAGE_AIR, feather, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, GROUND_IMAGE_FOOT_DEPTH];
-  }
+export function groundColumn(column: number, narrow: boolean): readonly [number, number, number, number, number] {
   const base = narrow ? GROUND_COLUMN_NARROW : GROUND_COLUMN;
   return column === READING_COLUMN ? base : [column + 2 * GROUND_AIR, base[1], base[2], base[3], base[4]];
 }
 
 /**
- * A chat's picture in the Dither style (round 15, r24's D02, D03 and D03e over the owner's picture): one wide
- * wash behind the text instead of a column. With the column's 73 px feather at 1440 x 900, the column's dark tone
- * met the flank's dither in one hard vertical edge (x 1290), the column was a regular dot screen of 32 levels, and
- * at a chat's level the tinted picture was a grey khaki. Now the light starts to rise `PICTURE_WASH_IN` px inside the
- * text's edge and is whole `PICTURE_WASH_OUT` of the flank past it (275 px at 1440, 430 at 1920), the column takes
- * `PICTURE_WASH` of the light, and the picture's tone is fine and its colour lifted (`Look.imageLift`, `imageTone`).
- * The Settings miniature keeps its own column (GROUND_IMAGE_DEPTH), and home has none.
+ * A chat's picture in the Dither style keeps more of its colour than its light leaves it (`Look.imageLift`, a tinted
+ * picture only: at a chat's level a tinted ink painting was a grey khaki), and its darkest light is fine tone
+ * (`Look.imageTone`, 255 levels: at 32 it was a regular dot screen of 8 / 255 steps). The Settings miniature
+ * draws it as a chat does; home as it always did.
  */
-export const PICTURE_WASH = 0.78;
-export const PICTURE_WASH_FOOT = 0.6;
-export const PICTURE_WASH_IN = 150;
-export const PICTURE_WASH_OUT = 0.65;
-/** The picture's level in such a chat against home's (the miniature keeps GROUND_IMAGE_LEVEL): the stage's mean near 20 of 255. */
-export const PICTURE_WASH_LEVEL = 0.45;
-/** Its colour's chroma against what the light leaves of it (`Look.imageLift`), a tinted picture only; and its tone's levels. */
-export const PICTURE_WASH_LIFT = 2;
-export const PICTURE_WASH_TONE = 255;
-
-/** `DitherField`'s `column` for a chat's picture in the Dither style: the wash round a column of `column` px on a stage `stage` px wide (0 unknown). */
-export function pictureWash(column: number, stage: number): readonly [number, number, number, number, number] {
-  const half = column / 2;
-  const inner = Math.max(half * 0.4, half - PICTURE_WASH_IN);
-  const past = stage > 0 ? Math.max(GROUND_IMAGE_FEATHER_MIN, ((stage - column) / 2) * PICTURE_WASH_OUT) : GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER;
-  return [2 * inner, half + past - inner, PICTURE_WASH, GROUND_IMAGE_FOOT, PICTURE_WASH_FOOT];
-}
+export const GROUND_IMAGE_LIFT = 2;
+export const GROUND_IMAGE_TONE = 255;
 
 /**
  * The stage width under which the ground has no room beside the column. A narrower column (a tablet's)
  * does not lower it: the feather needs its room too, and a tablet held level, 885 px of stage, had
- * two thin dim strips beside a dark column in place of the glow under the composer. A picture keeps
- * its own air and feather (40 and 190): measured with a pattern's, a stage of 961 px showed it at 31%
- * of its light at the very edge, the two dim strips again.
+ * two thin dim strips beside a dark column in place of the glow under the composer. A pattern's only.
  */
-export const groundNarrow = (column: number, picture = false) =>
-  Math.max(column, READING_COLUMN) + 2 * (picture ? GROUND_IMAGE_AIR + GROUND_NARROW_SHARE * GROUND_IMAGE_FEATHER : GROUND_AIR + GROUND_NARROW_SHARE * GROUND_FEATHER);
+export const groundNarrow = (column: number) => Math.max(column, READING_COLUMN) + 2 * (GROUND_AIR + GROUND_NARROW_SHARE * GROUND_FEATHER);
 
 /**
  * A picture's cells, in CSS pixels, at the default Detail (`backdropCell` of `DEFAULT_BACKDROP.detail`):
@@ -161,10 +113,11 @@ export const GROUND_CALM = 1;
 /**
  * The ground's strength on home's scale: home's Amount, dimmed by a
  * Sessions amount under the default's, so one slider takes the band and the ground down together.
- * Nothing at Sessions 0; never stronger than home.
+ * Nothing at Sessions 0; never stronger than home; a picture never past `GROUND_IMAGE_AMOUNT`.
  */
-export function groundAmount(cfg: Pick<BackdropConfig, 'amount' | 'sessionAmount'>): number {
-  return cfg.amount * GROUND_CALM * Math.min(1, Math.max(0, cfg.sessionAmount) / GROUND_REFERENCE);
+export function groundAmount(cfg: Pick<BackdropConfig, 'amount' | 'sessionAmount'>, picture = false): number {
+  const a = cfg.amount * GROUND_CALM * Math.min(1, Math.max(0, cfg.sessionAmount) / GROUND_REFERENCE);
+  return picture ? Math.min(a, GROUND_IMAGE_AMOUNT) : a;
 }
 
 /** What is left of the ground's opacity while the chat waits on the person (the band turns amber then). */
@@ -204,27 +157,16 @@ export const MINI_FEATHER = 0.11;
 export const GROUND_PACE = 0.6;
 export const GROUND_PACE_WORKING = 1.45;
 
-/**
- * A picture in its own colours beside the column against home's at the same Amount: a little more of it,
- * since most of the stage is the column's. A picture tinted in a chosen colour gets none: a tint has no
- * dark colours of its own, so more light in is a luminous wall beside the text (see `groundImageGain`).
- */
-export const GROUND_IMAGE_GAIN = 1.3;
-
-/** The gain of a picture's ground against home's: `GROUND_IMAGE_GAIN` in its own colours, home's when tinted. */
-export const groundImageGain = (ownColours: boolean) => (ownColours ? GROUND_IMAGE_GAIN : 1);
-
 /** How far the ground opens the person's Reach toward the whole stage. */
 export const GROUND_OPEN = 0.88;
 
 /**
  * The ground's reach (0..100): home keeps its light off the middle with a short reach, which the
  * reading column does here by itself, so the light may stand further round the stage. The focus stays
- * the person's: the light still gathers where it does on home. A picture reaches the whole stage (the
- * owner, 6 Dec): the column already keeps it quiet behind the text, and the person's Reach only darkened
- * the flanks, the one place it shows, toward the stage's sides and foot (with Reach 70, half its light in
- * the lower corners, where the field's floor then took the dark of an ink picture to black). On home the
- * Reach stays the person's.
+ * the person's: the light still gathers where it does on home. A picture reaches the whole stage evenly (the
+ * owner, 6 and 13 Dec): the person's Reach darkened it toward the stage's sides and foot (with Reach 70, half
+ * its light in the lower corners, where the field's floor then took the dark of an ink picture to black). On
+ * home the Reach stays the person's.
  */
 export function groundReach(reach: number, picture = false): number {
   return picture ? 100 : reach + (100 - reach) * GROUND_OPEN;

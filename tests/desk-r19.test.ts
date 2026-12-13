@@ -111,7 +111,8 @@ describe('the waiting light reaches the card that waits', () => {
     expect(seat).toContain('saySeat(sessionId, next > 0 ? { stack: under - 8, foot: under + next } : null);');
     expect(seat).toContain('const nextRoom = next ? seat.offsetHeight + 8 : 0;');
     expect(read('src/features/session/SessionView.tsx')).toContain("status === 'awaiting' ? seatBloom(seat, reading) :");
-    expect(read('src/art/Backdrop.tsx')).toContain('bloom={!bloom ? null : wantsImage ?');
+    // A pattern's ground opens there; a picture has no column to open (C3).
+    expect(read('src/art/Backdrop.tsx')).toContain('bloom={wantsImage ? null : bloom}');
   });
 });
 

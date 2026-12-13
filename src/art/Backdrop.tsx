@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL, groundImageGain, PICTURE_WASH_LEVEL, PICTURE_WASH_LIFT, PICTURE_WASH_TONE, pictureWash, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_HALFTONE, GROUND_IMAGE_LEVEL, GROUND_IMAGE_LIFT, GROUND_IMAGE_TONE, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
@@ -14,8 +14,9 @@ import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldP
  *
  * - home, onboarding: the full stage, with focus and reach.
  * - session: the band of light behind the composer, at `sessionAmount`, breathing with the agent.
- * - ground: the person's backdrop (pattern or image) across a chat's whole stage, at `sessionAmount`,
- *   thinned out behind the reading column so text stands on ink (`Look.column`).
+ * - ground: the person's backdrop (pattern or image) across a chat's whole stage, at `sessionAmount`: a
+ *   pattern thinned out behind the reading column so text stands on ink (`Look.column`), a picture one even
+ *   picture (`Look.even`, art/ground.ts GROUND_IMAGE_LEVEL).
  * - preview: the field inside Settings' miniature (`view` picks home or session); `config` overrides.
  * - swatch: a preset's tiny still frame.
  */
@@ -110,17 +111,15 @@ interface Props {
   status?: SessionStatus;
   /** Ground: the reading column to keep clear (width, feather, depth) instead of the app's own: the Settings miniature's. */
   column?: readonly [number, number, number, number?, number?];
-  /** Ground: the stage has no room beside the column, so the column itself lets more through (art/ground.ts). */
+  /** Ground: the stage has no room beside the column, so the column itself lets more through (art/ground.ts). A pattern's only. */
   narrow?: boolean;
   /** Ground: a low light in the column's empty part (centre above the stage's lower edge, vertical radius, strength, shift right, horizontal radius, tilt; session/void.ts). */
   bloom?: readonly [number, number, number, number, number, number] | null;
-  /** Ground: the stage's width in px (a picture's feather fits its flank, art/ground.ts `pictureFeather`); 0 unknown. */
-  stageWidth?: number;
   /** Ground: the reading column's width as the stage has it (the `--column` token; a tablet's is narrower). */
   reading?: number;
 }
 
-export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null, reading = READING_COLUMN, stageWidth = 0 }: Props) {
+export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null, reading = READING_COLUMN }: Props) {
   const stored = useStore(selectBackdrop);
   const homeProvider = useStore((s) => s.ui.homeProvider);
   // Any turn running anywhere: the home field drifts a little quicker and does not rest meanwhile.
@@ -136,7 +135,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const lit = useLinger(status === 'running' || status === 'starting', 620);
   // A swatch is tiny: it shows its preset a little louder so a spot or a low amount still reads.
   const ground = surface === 'ground';
-  const amount = ground ? groundAmount(cfg) : session ? cfg.sessionAmount : surface === 'swatch' ? Math.min(100, Math.max(cfg.amount * 1.5, cfg.amount + 12)) : cfg.amount;
+  const amount = ground ? groundAmount(cfg, cfg.source === 'image') : session ? cfg.sessionAmount : surface === 'swatch' ? Math.min(100, Math.max(cfg.amount * 1.5, cfg.amount + 12)) : cfg.amount;
   const wantsImage = cfg.source === 'image' && !session;
   // The session's band reads the picture too (one decode per id, shared): it stands aside only while the ground draws it.
   const bitmap = useBackdropBitmap(cfg.source === 'image' && (wantsImage || surface === 'session') ? cfg.image : null);
@@ -213,20 +212,22 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const moving = !wantsImage || effect != null;
   if (ground) {
     // The person's backdrop as on home (its pattern or image, its focus and reach), at home's Amount
-    // (`groundAmount`; the Sessions amount is the band's and only takes the ground down), slower, and with no light behind the reading column. It follows no pointer and never
-    // holds the field awake: beside a turn that runs for an hour it rests like everything else.
-    // While the chat waits on the person it steps back, stills and cools to the waiting tone with the band.
+    // (`groundAmount`; the Sessions amount is the band's and only takes the ground down), slower. A pattern keeps its
+    // light off the reading column; a picture is one even picture across the stage (art/ground.ts GROUND_IMAGE_LEVEL).
+    // It follows no pointer and never holds the field awake: beside a turn that runs for an hour it rests like
+    // everything else. While the chat waits on the person it steps back, stills and cools to the waiting tone with the band.
     const waiting = status === 'awaiting';
     // A picture in the Dither style is dithered as a pattern is: the pattern's cells, crisp, a few levels
-    // (field.ts IMAGE_LEVELS), tone behind the text; only the screen's hairlines stay off over a picture (a
-    // photo under them was a screen door). Before 7 Dec it was tone in fine smoothed cells, and the owner
-    // saw no dither at all. Every other style is drawn as it is for a pattern (Soft: the picture itself).
+    // (field.ts IMAGE_LEVELS); only the screen's hairlines stay off over a picture (a photo under them was a screen
+    // door). Before 7 Dec it was tone in fine smoothed cells, and the owner saw no dither at all. Every other style is
+    // drawn as it is for a pattern (Soft: the picture itself).
     const tonal = wantsImage && cfg.style === 'dither';
-    // The Settings miniature gives its own column; a picture passes behind it as it does in a chat.
-    const mini = column ? ([column[0], column[1], wantsImage ? GROUND_IMAGE_DEPTH : column[2], column[3], column[4]] as const) : null;
-    // A chat's picture in the Dither style is one wide wash with its colour lifted and fine tone behind the text
-    // (art/ground.ts `pictureWash`, round 15); the miniature keeps the column it always had.
-    const wash = tonal && !mini;
+    // A pattern keeps the reading column clear (the Settings miniature gives its own); a picture has none, in the
+    // miniature too: it shows the chat as a chat has it.
+    const col = wantsImage ? null : (column ?? groundColumn(reading, narrow));
+    // A picture at a chat's level (its Amount held at GROUND_IMAGE_AMOUNT by `groundAmount`), Halftone's brighter dots
+    // a step quieter (art/ground.ts): the words over it keep their contrast.
+    const light = wantsImage ? { gain: gain * GROUND_IMAGE_LEVEL, opacity: cfg.style === 'halftone' ? opacity * GROUND_IMAGE_HALFTONE : opacity } : { gain, opacity };
     return (
       <DitherField
         {...common}
@@ -242,35 +243,31 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         // A pattern is one grid with the band under it (the miniature's band has other measures).
         under={wantsImage || column ? undefined : GROUND_BAND}
         // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
-        // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole, and
-        // at a chat's level (GROUND_IMAGE_LEVEL), the Settings miniature too: it shows the chat's ground as a chat has it.
-        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * (wash ? PICTURE_WASH_LEVEL : GROUND_IMAGE_LEVEL) : waiting ? gain * GROUND_WAITING : gain}
-        opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
+        // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole.
+        gain={waiting && !wantsImage ? gain * GROUND_WAITING : light.gain}
+        opacity={waiting && wantsImage ? light.opacity * GROUND_WAITING : light.opacity}
         // ... and those lit where nothing is read are clearer, so the band reads as amber, never khaki;
         // the canvas keeps its opacity, which would reach the cells behind the text too.
         clear={waiting && !wantsImage ? GROUND_WAITING_CLEAR : 0}
         // The rest of the stage carries a faint field outside the column (a pattern), the Settings miniature too:
         // it shows the chat's ground as a chat has it. Glyph styles keep it beside the column (field.ts Field.glyphs).
         upper={wantsImage ? 0 : waiting ? GROUND_UPPER_WAITING : GROUND_UPPER}
-        reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
+        reactGain={Math.min(2.4, Math.max(1, 0.62 / light.opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
         // A picture reaches every edge of the stage in a chat (`groundReach`: no spot): at the person's
-        // focus and Reach it faded toward the sides and the foot, the one place it shows.
+        // focus and Reach it faded toward the sides and the foot.
         spot={[wantsImage ? 0.5 : cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
-        // Its two sides evened out and its colour a fifth quieter than on home (field.ts IMAGE_SIDES).
-        imageSides={wantsImage ? GROUND_IMAGE_CALM : 0}
+        // A picture: one even light edge to edge (no hollow behind the middle).
+        even={wantsImage}
         angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
-        column={mini ?? (wash ? pictureWash(reading, stageWidth) : groundColumn(reading, wantsImage, narrow, stageWidth))}
-        {...(wash ? { imageTone: PICTURE_WASH_TONE, ...(cfg.colour !== 'image' ? { imageLift: PICTURE_WASH_LIFT } : null) } : null)}
+        column={col}
+        {...(tonal ? { imageTone: GROUND_IMAGE_TONE, ...(cfg.colour !== 'image' ? { imageLift: GROUND_IMAGE_LIFT } : null) } : null)}
         hue2={fieldHue2(palette, wantsImage, waiting)}
-        // A picture is let through as a pattern is: in the void it keeps its own drawing (field.ts `image`),
-        // at about a quarter of its light; at half that, its trees and water were gone under the column.
-        // A picture opens the column there at a share of a pattern's (GROUND_IMAGE_BLOOM): its dark shapes stood in the reading column.
-        // While the chat waits the session gives only a risen card's light (session/void.ts `seatBloom`).
-        bloom={!bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * GROUND_IMAGE_BLOOM, bloom[3], bloom[4], bloom[5]] : bloom}
+        // A low light where a short conversation leaves the column empty (a pattern's: a picture has no column).
+        bloom={wantsImage ? null : bloom}
       />
     );
   }

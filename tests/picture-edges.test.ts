@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Field, type Look } from '../src/art/field';
-import { GROUND_IMAGE_CALM, groundColumn, groundReach, READING_COLUMN } from '../src/art/ground';
+import { groundReach } from '../src/art/ground';
 
 /**
  * A picture in a chat reaches the stage's sides and its foot as itself (the owner, 6 Dec: it faded to black
  * toward the left, the right and the bottom). The field adds no falloff toward the stage's edges, whatever
  * the person's Reach and focus, and the stylesheet lays no fade over it there; only the top bar keeps its
- * ink. The reading column still keeps it quiet behind the text (tests/ground*.test.ts).
+ * ink. Since C3 (the owner, 13 Dec: the middle went dark and blurred) it has no column either: behind the text
+ * it is as light as beside it (its contrast: tests/picture-atmosphere.test.ts).
  */
 
 class FakeCanvas {
@@ -39,7 +40,6 @@ const STAGE = 1626;
 const aspect = W / H;
 const left = (W - STAGE) / 2 / H;
 const right = aspect - left;
-const col = groundColumn(READING_COLUMN, true, false);
 
 /** The look a picture in its own colours has as a chat's ground (Backdrop.tsx), with the person's Reach and focus. */
 const lookFor = (reach: number, focusY: number, spot = true): Look => ({
@@ -52,9 +52,8 @@ const lookFor = (reach: number, focusY: number, spot = true): Look => ({
   full: true,
   react: 0,
   spot: spot ? [0.5, focusY, groundReach(reach, true) / 100] : null,
-  imageSides: GROUND_IMAGE_CALM,
   imageColour: true,
-  column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]],
+  even: true,
 });
 
 function field(look: Look) {
@@ -97,10 +96,25 @@ describe('a picture at the edges of a chat’s stage', () => {
       expect(light(owner, x, y)).toBe(light(none, x, y));
   });
 
-  it('is as light at the stage’s sides and foot as further in, beside the column', () => {
+  it('is as light behind the text as beside it: no column, no darker middle (C3)', () => {
     const f = field(lookFor(70, 0.542));
-    // Past the column's feather (half the column, its air and its feather: 610 px from the middle).
-    const open = (READING_COLUMN / 2 + 40 + 190) / H;
+    const middle = mean(f, aspect / 2 - 0.2, aspect / 2 + 0.2, 0.15, 0.85);
+    const flankL = mean(f, left + 0.02, left + 0.2, 0.15, 0.85);
+    const flankR = mean(f, right - 0.2, right - 0.02, 0.15, 0.85);
+    expect(middle).toBeGreaterThan(0.1);
+    // The picture's own slow drift of light moves these by a few hundredths; the column of 0.3.23 held the middle at 0.45.
+    expect(middle / flankL).toBeGreaterThan(0.94);
+    expect(middle / flankR).toBeGreaterThan(0.94);
+    expect(middle / flankL).toBeLessThan(1.06);
+    expect(middle / flankR).toBeLessThan(1.06);
+    // And no darker foot under the dock.
+    const foot = mean(f, aspect / 2 - 0.2, aspect / 2 + 0.2, 0.86, 1);
+    expect(foot / middle).toBeGreaterThan(0.94);
+  });
+
+  it('is as light at the stage’s sides and foot as further in', () => {
+    const f = field(lookFor(70, 0.542));
+    const open = 0.4;
     const innerL = mean(f, left + 0.06, aspect / 2 - open - 0.01, 0.35, 0.75);
     const innerR = mean(f, aspect / 2 + open + 0.01, right - 0.06, 0.35, 0.75);
     expect(innerL).toBeGreaterThan(0.1);
