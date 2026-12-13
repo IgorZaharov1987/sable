@@ -5,5 +5,5 @@ export function HistoryStatus({ sessionId }: { sessionId: string }) {
   // Nothing of it in the window yet (its first read failed or never answered), or only its older part missing.
   const none = useStore(s => !s.data[sessionId]?.loaded);
   if (!failed) return <>Reading conversation…</>;
-  return <>{none ? 'Could not read the conversation' : historyError} <button type="button" onClick={() => void retryHistory(sessionId).catch(() => {})}>Try again</button></>;
+  return <>{none ? 'Could not read the conversation.' : `${historyError}.`} <button type="button" className="btn btn-ghost btn-sm" onClick={() => void retryHistory(sessionId).catch(() => {})}>Try again</button></>;
 }

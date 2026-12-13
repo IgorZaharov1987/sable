@@ -1,4 +1,5 @@
 import { syntheticOf } from '@shared/synthetic';
+import { HistoryStatus } from '@/features/session/HistoryStatus';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import { Icon } from '@/icons';
@@ -1017,8 +1018,11 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   // A message on its way stands at the end already (stand-in.ts): the chat is not empty.
   const standing = useStandIns().some((x) => x.session === sessionId);
   const empty = loaded && count === 0 && !waiting && !standing;
-  // Not in the window yet and still being read: its skeleton (a read that failed says so above it, SessionView).
+  // Not in the window yet and still being read: its skeleton. A read that failed says so in the column, with
+  // Try again: in the skeleton's place when nothing of it is here, above the turns when only the older part is missing.
   const reading = useStore((s) => !s.data[sessionId]?.loaded && !s.data[sessionId]?.historyFailed);
+  const failed = useStore((s) => !!s.data[sessionId]?.historyFailed);
+  const unread = failed && !loaded;
 
   // The empty stage under a short conversation, for the ground's bloom (session/void.ts): observers only.
   useTellVoid(sessionId, scroller, content, loaded && !ahead);
@@ -1047,7 +1051,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           </div>
         )}
         <div className="tl-scroll scroll" ref={scroller} tabIndex={-1}>
-          <div className="tl-content" ref={content} data-empty={empty || undefined}>
+          <div className="tl-content" ref={content} data-empty={empty || unread || undefined}>
+            {failed && <p className="tl-empty tl-failed" role="status"><HistoryStatus sessionId={sessionId} /></p>}
             {empty ? <p className="tl-empty">Send a message to start.</p> : loaded ? <TurnList ids={roots} /> : reading && <Reading sessionId={sessionId} />}
             {loaded && <StandInCards sessionId={sessionId} />}
           </div>

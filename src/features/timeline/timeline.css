@@ -181,6 +181,21 @@
   animation: fade-in var(--d-4) var(--ease) 900ms backwards;
 }
 
+/* A read that failed (Timeline.tsx): one calm sentence and Try again, where the skeleton stood, or above
+   the turns when only the older part is missing. The empty state's own arrival, not its late one. */
+.tl-failed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  animation: var(--empty-in);
+}
+
+.tl-content:not([data-empty]) > .tl-failed {
+  padding: 40px var(--gutter) 0;
+}
+
 /* A widget that arrives whole opens from nothing to its height. An answer that follows it within a
    moment waits out of the flow until the widget has drawn, then fades in once it has opened, at its
    final place: nothing slides down under the reader. Fresh items only (history never hides). The

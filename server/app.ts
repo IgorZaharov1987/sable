@@ -2099,6 +2099,8 @@ export class App {
   }
 
   private reading = new Map<string, Promise<void>>();
+  /** The end of a chat served from its files while its whole read runs (`session.snapshot`): the next open gets it again. */
+  private endServed = new WeakMap<SessionRuntime, NonNullable<Awaited<ReturnType<Store['readSessionEndFor']>>['end']>>();
   /** The first open of each chat since start (`diag.opens`). */
   private opens = new Opens();
   private installed = new WeakSet<SessionRuntime>();
@@ -7762,6 +7764,14 @@ export class App {
       // When the authoritative read this open started (or joined) has ended.
       const timeRead = (read: Promise<void>) => { if (open && open.readMs < 0) void read.then(() => { if (!this.unreadable.has(sessionId)) open.readMs = Opens.since(open); }, () => {}); };
       if (page === 'end' && this.lazy.has(sessionId) && !this.unreadable.has(sessionId) && !rt.meta.pendingRestart && !this.untilLost.has(sessionId)) {
+        // An end already served while the whole read runs is served again (nothing writes a chat not read yet):
+        // read again, it waited behind the whole read's own I/O (16 s and more on a 3.5 GB base, 0.7 s the first time).
+        const served = this.endServed.get(rt);
+        if (served && this.reading.has(sessionId)) {
+          if (rt.meta.unread && !peek) rt.update({ unread: false });
+          if (open) Object.assign(open, { why: 'provisional', firstMs: Opens.since(open) });
+          return { ...rt.snapshot(), ...served };
+        }
         // A big chat's end is read off the main thread (`readEndAsync`): while it was read the chat may have
         // been read whole, removed or marked, and then that answers.
         const reading = this.store.readSessionEndFor(sessionId);
@@ -7778,6 +7788,10 @@ export class App {
               const read = this.hydrateAsync(rt);
               timeRead(read);
               void read.catch(err => this.log('session read failed', String(err)));
+              if (this.lazy.has(sessionId)) {
+                this.endServed.set(rt, preview);
+                void read.finally(() => this.endServed.delete(rt)).catch(() => {});
+              }
             }
           });
           if (rt.meta.unread && !peek) rt.update({ unread: false });

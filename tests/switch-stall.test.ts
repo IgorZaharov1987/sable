@@ -1,8 +1,8 @@
 /**
  * Hotfix of 0.2.38: a chat on the stage never stands as "reading" for ever. A first read that has
  * not answered after `STALL_MS` (the bridge answering otherwise) is asked again from its end, and
- * after as long again the conversation says it could not be read, with Try again, which asks anew
- * instead of sharing the request that stalled.
+ * after `UNREAD_MS` more (0.3.25: a long read is no failure) the conversation says it could not be read,
+ * with Try again, which asks anew instead of sharing the request that stalled.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionMeta, SessionSnapshot, TimelineItem } from '@shared/protocol';
@@ -23,7 +23,7 @@ vi.mock('@/lib/bridge', () => ({
 }));
 
 const store = await import('../src/state/store');
-const { useStore, STALL_MS } = store;
+const { useStore, STALL_MS, UNREAD_MS } = store;
 
 const meta = (id: string): SessionMeta =>
   ({ id, provider: 'demo', cwd: 'C:/w', title: id, titleSource: 'auto', model: 'm', mode: 'default', status: 'idle', createdAt: 0, updatedAt: 0, usage: { inputTokens: 0, outputTokens: 0, turns: 0 } }) as SessionMeta;
@@ -48,7 +48,10 @@ describe('a chat whose conversation never comes', () => {
     // A second request beside the one that stalled.
     expect(snapCalls()).toHaveLength(2);
     expect(useStore.getState().data.a?.historyFailed).toBeFalsy();
+    // A read that is merely long is no failure: still the skeleton after another `STALL_MS`.
     vi.advanceTimersByTime(STALL_MS);
+    expect(useStore.getState().data.a?.historyFailed).toBeFalsy();
+    vi.advanceTimersByTime(UNREAD_MS);
     expect(useStore.getState().data.a?.historyFailed).toBe(true);
     // Try again asks anew (the stalled request is not handed back).
     void store.retryHistory('a').catch(() => {});
@@ -65,7 +68,7 @@ describe('a chat whose conversation never comes', () => {
   it('a late answer to the second request still puts the conversation in place of the line', async () => {
     void store.loadSession('a').catch(() => {});
     store.readStalled('a');
-    vi.advanceTimersByTime(STALL_MS);
+    vi.advanceTimersByTime(UNREAD_MS);
     expect(useStore.getState().data.a?.historyFailed).toBe(true);
     const second = snapCalls()[1];
     second.done = true;
@@ -82,7 +85,7 @@ describe('a chat whose conversation never comes', () => {
     second.done = true;
     second.resolve(snap('a'));
     await vi.advanceTimersByTimeAsync(10);
-    vi.advanceTimersByTime(STALL_MS);
+    vi.advanceTimersByTime(UNREAD_MS);
     expect(useStore.getState().data.a?.loaded).toBe(true);
     expect(useStore.getState().data.a?.historyFailed).toBeFalsy();
   });
@@ -92,7 +95,7 @@ describe('a chat whose conversation never comes', () => {
     void store.loadSession('a').catch(() => {});
     store.readStalled('a');
     expect(snapCalls()).toHaveLength(1);
-    vi.advanceTimersByTime(STALL_MS);
+    vi.advanceTimersByTime(UNREAD_MS);
     expect(useStore.getState().data.a?.historyFailed).toBeFalsy();
     fake.status = 'open';
     store.applySnapshot(snap('b'));

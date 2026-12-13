@@ -1246,8 +1246,13 @@ export function trimKept() {
   const drop: string[] = [];
   let items = 0;
   let chats = 0;
+  // A chat not complete reads its older part in, so it is charged what it will hold. Not the chat touched
+  // last (the row the pointer rests on): its end, there in under a second, stays for the click that follows,
+  // which otherwise asked a long chat's end again while the bridge read the whole of it (30 s on a 3.5 GB base).
+  const latest = kept[0]?.[0];
   for (const [id, d] of kept) {
-    const count = (d.itemsBefore === -1 ? KEEP.items : d.itemsBefore ?? 0) + d.roots.length + Object.values(d.children).reduce((n, children) => n + children.length, 0);
+    const coming = id === latest ? 0 : d.itemsBefore === -1 ? KEEP.items : d.itemsBefore ?? 0;
+    const count = coming + d.roots.length + Object.values(d.children).reduce((n, children) => n + children.length, 0);
     if (chats >= KEEP.chats || items + count > KEEP.items) drop.push(id);
     else { chats++; items += count; }
   }
@@ -1308,14 +1313,19 @@ export function loadSession(sessionId: string, opts: { peek?: boolean; fresh?: b
 
 /**
  * How long a chat on screen may stand as "reading" while the bridge answers before it is asked
- * again, and as long again before the view says it could not be read (with Try again). A long chat
- * the bridge reads for the first time answers well within it (6 to 7 s for a 1.45 GB base); a
- * request that is never answered (lost on its way, a window state nobody foresaw) must not leave a
- * skeleton on the stage for ever.
+ * again. A request that is never answered (lost on its way, a window state nobody foresaw) must not
+ * leave a skeleton on the stage for ever.
  */
 export const STALL_MS = 8000;
 
-/** The conversation of a chat on screen has not come after `STALL_MS`: asked again, then said. */
+/**
+ * How long after that the view says it could not be read (with Try again). A read that is merely long
+ * is no failure: a chat with no quick end (a restart notice owed, an old file) is read whole first, and
+ * a 3.5 GB base took 32 s on a busy machine; at 16 s the view said "Could not read" and then the chat came.
+ */
+export const UNREAD_MS = 60_000;
+
+/** The conversation of a chat on screen has not come after `STALL_MS`: asked again, then said after `UNREAD_MS`. */
 export function readStalled(sessionId: string) {
   const d = useStore.getState().data[sessionId];
   if (!useStore.getState().sessions[sessionId] || d?.loaded || d?.historyFailed) return;
@@ -1329,7 +1339,7 @@ export function readStalled(sessionId: string) {
     // Still that request, still nothing: the conversation says it could not be read. Its answer, should
     // it come after all, is applied as ever and puts the conversation in place of the line.
     if (fetching.get(sessionId) === p && !useStore.getState().data[sessionId]?.loaded && bridge.status === 'open') markUnreadable(sessionId, true);
-  }, STALL_MS);
+  }, UNREAD_MS);
 }
 
 /** A chat not in the window whose read failed (`on`), or is read again: `patchData` leaves a chat that is not loaded alone. */

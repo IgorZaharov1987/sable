@@ -105,6 +105,30 @@ describe('reading a provisional conversation', () => {
       expect(Object.keys(open).sort()).toEqual(['agoMs', 'base', 'count', 'firstMs', 'peek', 'readMs', 'tail', 'why']);
     } finally { await app.dispose(); rmSync(home, { recursive: true, force: true }); }
   });
+  it('serves the same end to a second open while the whole read runs, never reading it again (0.3.25)', async () => {
+    const { app, home } = savedChat(history());
+    const store = (app as unknown as { store: { loadSessionAsync: (id: string) => Promise<unknown>; readSessionEndFor: (id: string) => unknown } }).store;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const load = store.loadSessionAsync.bind(store);
+    const whole = vi.spyOn(store, 'loadSessionAsync').mockImplementation(async (id: string) => { await held; return load(id); });
+    const ends = vi.spyOn(store, 'readSessionEndFor');
+    try {
+      const first = await app.call('session.snapshot', { sessionId: 'a', page: 'end', peek: true });
+      expect(first.page?.kind).toBe('provisional');
+      await new Promise(resolve => setImmediate(resolve));
+      // The click after the hover: the whole read still runs, so the end it served is served again.
+      const second = await app.call('session.snapshot', { sessionId: 'a', page: 'end' });
+      expect(second.page?.kind).toBe('provisional');
+      expect(second.items.map(i => i.id)).toEqual(first.items.map(i => i.id));
+      expect(ends).toHaveBeenCalledTimes(1);
+      release();
+      const real = await app.call('session.snapshot', { sessionId: 'a', page: 'real' });
+      expect(real.page?.kind).not.toBe('provisional');
+      // Read whole: an open is answered from the chat in memory, never the end kept from before.
+      expect((await app.call('session.snapshot', { sessionId: 'a', page: 'end' })).page?.kind).not.toBe('provisional');
+    } finally { release(); whole.mockRestore(); ends.mockRestore(); await app.dispose(); rmSync(home, { recursive: true, force: true }); }
+  });
   it('names why a first open waited for the whole read', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'sable-end-why-'));
     const file = path.join(dir, 'a.json'), files = new SessionFiles(() => file), rows = history();

@@ -69,6 +69,30 @@ describe('opening a chat', () => {
     expect(useStore.getState().ui.activeSessionId).toBe('a');
   });
 
+  it('keeps the end of a long chat fetched ahead for the click, and only that one (0.3.25)', async () => {
+    // The pointer rests on a long chat's row: its end comes, the older part not yet (charged what it will hold).
+    const end = (id: string) => {
+      const c = snapCalls().find((x) => x.params.sessionId === id && !(x as { done?: boolean }).done)!;
+      (c as { done?: boolean }).done = true;
+      c.resolve({ ...snap(id, 3), page: { kind: 'provisional', before: KEEP.items * 2, rootsBefore: 30_000 } });
+    };
+    actions.prefetchSession('a');
+    end('a');
+    await flush();
+    expect(useStore.getState().data.a?.loaded).toBe(true);
+    // The click finds it here: the view switches at once and the end is not asked again.
+    actions.openSession('a');
+    expect(useStore.getState().ui.activeSessionId).toBe('a');
+    // (Its older part is asked as \`page: 'real'\` behind it; the end itself only once.)
+    expect(snapCalls().filter((c) => c.params.sessionId === 'a' && c.params.page !== 'real')).toHaveLength(1);
+    // Off screen, a long chat is still charged what it will hold once another row was rested on.
+    useStore.getState().setUi({ activeSessionId: null });
+    actions.prefetchSession('b');
+    await answer('b');
+    expect(useStore.getState().data.a?.loaded).toBe(false);
+    expect(useStore.getState().data.b?.loaded).toBe(true);
+  });
+
   it('switches the view when the snapshot arrives, not before it', async () => {
     actions.openSession('a');
     expect(useStore.getState().ui.activeSessionId).toBe(null);
@@ -469,10 +493,16 @@ describe('a conversation read from the end', () => {
     expect(d.children).toEqual({});
     expect(Object.keys(d.items)).toEqual(['i3']);
   });
-  it('drops an incomplete prefetch at its whole size and ignores its late page', async () => {
+  it('drops an incomplete prefetch at its whole size once another chat was touched since, and ignores its late page', async () => {
     store.applySnapshot(page('end', KEEP.items + 1, [row(4)]));
+    store.touchKept('a');
     const work = store.completeSession('a').catch(() => {});
     await flush();
+    // The chat touched last is charged what it holds (its end stays for the click); one touched after it is.
+    store.trimKept();
+    expect(useStore.getState().data.a.loaded).toBe(true);
+    store.applySnapshot(snap('b'));
+    store.touchKept('b');
     store.trimKept();
     expect(useStore.getState().data.a.loaded).toBe(false);
     snapCalls()[0]?.resolve(page('older', 0, [row(1)]));
