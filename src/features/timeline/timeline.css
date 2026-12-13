@@ -3528,3 +3528,23 @@ button:hover > .row-caret {
 .tl-content .md-tablewrap {
   background-color: color-mix(in srgb, #000 20%, var(--sheet));
 }
+
+/* Over a picture a well is a dark panel with a little of the picture through it (the owner's brief: dark, calm
+   panels over a rich backdrop; C3 round 2: in solid ink, code blocks and tables read as holes cut in the even
+   picture). The same ink at 80% of its strength, its one even hairline as ever, no blur: what comes through is the
+   picture's light as a quiet tone (a black shade at 28%, before, took the picture's colour: a code block went rose).
+   A code block's fades (lines cut at its edge, its clipped end) end in that panel's ink. An edit's diff (`.dv`) stays
+   solid: its line numbers stick over the code as it scrolls sideways and must hide what passes under them. */
+:root[data-picture] .tl-content {
+  --well: color-mix(in srgb, color-mix(in srgb, #000 22%, var(--sheet)) 80%, transparent);
+  --well-strong: color-mix(in srgb, color-mix(in srgb, #000 30%, var(--sheet)) 80%, transparent);
+}
+
+:root[data-picture] .tl-content .cb {
+  --well-solid: color-mix(in srgb, color-mix(in srgb, #000 28%, var(--sheet)) 80%, transparent);
+  background-color: var(--well-solid);
+}
+
+:root[data-picture] .tl-content .md-tablewrap {
+  background-color: color-mix(in srgb, color-mix(in srgb, #000 20%, var(--sheet)) 80%, transparent);
+}

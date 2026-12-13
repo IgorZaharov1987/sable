@@ -155,6 +155,37 @@ describe('a picture at the edges of a chat’s stage', () => {
     expect(tsx).toContain('{!bandHidden(cfg, true) && (');
   });
 
+  it('lays code blocks and tables over it as dark panels with a little of the picture through; an edit’s diff stays solid (C3 round 2)', () => {
+    const css = readFileSync(new URL('../src/features/timeline/timeline.css', import.meta.url), 'utf8');
+    const rule = (sel: string) => {
+      const at = css.indexOf(`${sel} {`);
+      expect(at, sel).toBeGreaterThan(-1);
+      return css.slice(at, css.indexOf('}', at));
+    };
+    // In solid ink they read as holes cut in the even picture: 80% of the same ink, no blur, no second line.
+    const cb = rule(':root[data-picture] .tl-content .cb');
+    expect(cb).toContain('--well-solid: color-mix(in srgb, color-mix(in srgb, #000 28%, var(--sheet)) 80%, transparent);');
+    expect(cb).toContain('background-color: var(--well-solid);');
+    expect(rule(':root[data-picture] .tl-content .md-tablewrap')).toContain('color-mix(in srgb, color-mix(in srgb, #000 20%, var(--sheet)) 80%, transparent)');
+    for (const sel of [':root[data-picture] .tl-content .cb', ':root[data-picture] .tl-content .md-tablewrap']) expect(rule(sel)).not.toMatch(/backdrop-filter|filter|border|box-shadow/);
+    // A diff's line numbers stick over its code: its well stays solid.
+    expect(css).not.toContain(':root[data-picture] .tl-content .dv');
+    // On the plain sheet nothing changes.
+    expect(rule('.tl-content .cb')).toContain('background-color: color-mix(in srgb, #000 28%, var(--sheet));');
+  });
+
+  it('keeps the code’s words as they read on ink: the dimmest within 5% over the brightest picture behind the panel', () => {
+    const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const L = (rgb: number[]) => 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+    // A comment (code.css `--syn-comment`, mixed in oklab: 111, 110, 106) on the ink (#0c0c0e with 28% black), and
+    // on the panel over the brightest picture behind the column (41 of 255, tests/picture-atmosphere.test.ts).
+    const comment = L([111, 110, 106]);
+    const ink = [12, 12, 14].map((v) => v * 0.72);
+    const panel = ink.map((v) => v * 0.8 + 41 * 0.2);
+    const on = (bg: number[]) => (comment + 0.05) / (L(bg) + 0.05);
+    expect(on(panel)).toBeGreaterThan(on(ink) * 0.95);
+  });
+
   it('lays no ink above the dock while the reader is up the conversation (the owner, 9 Dec: a dark box round "Jump to latest")', () => {
     const css = readFileSync(new URL('../src/features/timeline/timeline.css', import.meta.url), 'utf8');
     const rule = css.match(/:root\[data-picture\] \.tl::after,\s*:root\[data-picture\] \.tl-jump-pair::before,\s*:root\[data-picture\] \.tl-covers::after \{([^}]*)\}/);
