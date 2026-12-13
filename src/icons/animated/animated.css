@@ -940,12 +940,12 @@ svg[data-icon='persistent'] {
 [data-ai-play] > svg[data-icon='persistent'] .loop { --ai-h: an-loop 520ms var(--ai-out); }
 @keyframes ai-loop {
   0% { stroke-dasharray: 1 2; stroke-dashoffset: 0; animation-timing-function: var(--ai-out); }
-  20% { stroke-dasharray: 1 2; stroke-dashoffset: 0.94; animation-timing-function: linear; }
-  26% { stroke-dasharray: 1 2; stroke-dashoffset: 0.94; animation-timing-function: var(--ai-io); }
+  20% { stroke-dasharray: 1 2; stroke-dashoffset: 0.86; animation-timing-function: linear; }
+  26% { stroke-dasharray: 1 2; stroke-dashoffset: 0.86; animation-timing-function: var(--ai-io); }
   100% { stroke-dasharray: 1 2; stroke-dashoffset: 0; }
 }
 @keyframes an-loop {
-  0% { stroke-dasharray: 1 2; stroke-dashoffset: 0.94; }
+  0% { stroke-dasharray: 1 2; stroke-dashoffset: 0.86; }
   100% { stroke-dasharray: 1 2; stroke-dashoffset: 0; }
 }
 
