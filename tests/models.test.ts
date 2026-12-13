@@ -57,7 +57,7 @@ describe('model names', () => {
     expect(aliasTarget(CLAUDE[0])).toBe('Opus 5.5');
     expect(aliasTarget(CLAUDE[1])).toBeUndefined();
     expect(modelName(CODEX[2])).toBe('GPT-6.1 Terra');
-    expect(modelName(CODEX[0])).toBe('GPT-6.1-Sol');
+    expect(modelName(CODEX[0])).toBe('GPT-6.1 Sol');
     expect(modelName(CLAUDE_B[0])).toBe('Fable 5.2');
     expect(aliasTarget(CLAUDE_B[0])).toBe('Fable 5.2');
     expect(modelName(CLAUDE_B[1])).toBe('Opus 5.5');
@@ -78,7 +78,7 @@ describe('model names', () => {
     expect(modelNameById('default', CLAUDE)).toBe('Opus 5.5');
     expect(modelNameById('claude-opus-5-5-20261101', CLAUDE)).toBe('Opus 5.5');
     expect(modelNameById('claude-fable-5-2[1m]', [])).toBe('Fable 5.2');
-    expect(modelNameById('gpt-6.1-sol', undefined)).toBe('GPT-6.1-Sol');
+    expect(modelNameById('gpt-6.1-sol', undefined)).toBe('GPT-6.1 Sol');
     expect(modelNameById(undefined, CLAUDE)).toBeUndefined();
   });
 
